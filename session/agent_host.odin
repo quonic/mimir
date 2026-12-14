@@ -290,8 +290,13 @@ session_dispatch_agent_tool_request :: proc(session: ^Session, event: agent.Agen
 		toolRequest.arguments,
 	)
 	decision := tool_policy.tool_dispatch_decide(&session.dispatcher, call)
-	if decision == .Denied {
+	if decision == .Denied || decision == .Denied_Escalation {
 		output := "Permission denied."
+		notice := "Tool call denied"
+		if decision == .Denied_Escalation {
+			output = tool_policy.ESCALATION_DENIED_OUTPUT
+			notice = "Privilege escalation denied"
+		}
 		session_emit_tool_call_updated(session, call.callID, .Denied, output)
 		_ = agent.runtime_resolve_tool(
 			&host.runtime,
@@ -300,7 +305,7 @@ session_dispatch_agent_tool_request :: proc(session: ^Session, event: agent.Agen
 			.Denied,
 			output,
 		)
-		session_emit_notice(session, "Tool call denied", .Warning)
+		session_emit_notice(session, notice, .Warning)
 		return true
 	}
 	if decision == .Approval_Required {
@@ -456,6 +461,8 @@ session_start_subagent :: proc(
 		{
 			SUBAGENT_SYSTEM_PROMPT,
 			"\n\n",
+			system_prompt_escalation(session.config.escalation.policy),
+			"\n\n",
 			get_skills_list(session.skills.skills[:], context.temp_allocator),
 		},
 		context.temp_allocator,
@@ -564,6 +571,7 @@ session_start_turn :: proc(session: ^Session) -> bool {
 		session.skills.skills[:],
 		config.systemPrompt,
 		config.systemPromptMode,
+		config.escalation.policy,
 		context.temp_allocator,
 	)
 	defer delete(systemPrompt, context.temp_allocator)

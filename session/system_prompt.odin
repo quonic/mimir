@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:strings"
 import "core:time"
 import "../settings"
+import "../tool_policy"
 
 DEFAULT_SYSTEM_PROMPT :: `
 You are an expert AI programming assistant, working with a user in the Mimir harness.
@@ -32,6 +33,7 @@ No need to ask permission before using a tool.
 NEVER say the name of a tool to a user. For example, instead of saying that you'll use the run_in_terminal tool, say "I'll run the command in a terminal".
 If you think running multiple tools can answer the user's question, prefer calling them in parallel whenever possible
 Don't call the run_in_terminal tool multiple times in parallel. Instead, run one command and wait for the output before running the next command.
+{{privilege_escalation}}
 Give file paths relative to the project root; tools resolve them against it.
 Edit files with the edit tools, not with terminal commands, unless the user asks otherwise, so that the user sees each change as a diff.
 Tools can be disabled by the user. You may see tools used previously in the conversation that are not currently available. Be careful to only use the tools that are currently available to you.
@@ -76,13 +78,36 @@ EXAMPLE_ATTACHMENT :: `
 // Subagents have no access to the parent's conversation, only the task given as the first user message.
 SUBAGENT_SYSTEM_PROMPT :: `You are a subagent spawned by another agent to complete one self-contained task. You have no access to the parent's conversation history or ability to ask clarifying questions — make reasonable assumptions and proceed. If the task requires a tool you were not given, say so explicitly instead of guessing. When finished, reply with a single final message containing your complete answer, concise enough for the parent agent to use directly.`
 
-// Builds the system prompt for the main agent from the model name, the skills and the custom
-// prompt settings of the config.
+// The system prompt instruction for each privilege escalation policy.
+SYSTEM_PROMPT_ESCALATION_DENY ::
+	"Commands that run with elevated privileges (sudo, doas, su, pkexec, run0 and similar) " +
+	"are disabled, and Mimir denies them. When a task needs one, do not look for another way " +
+	"to get elevated privileges: tell the user the exact command and ask them to run it."
+SYSTEM_PROMPT_ESCALATION_ALLOW ::
+	"Commands that run with elevated privileges (such as sudo) need the user's approval, and " +
+	"they cannot ask for a password. If one fails because it needs a password, tell the user " +
+	"the exact command and ask them to run it."
+
+// Returns the system prompt instruction for the privilege escalation policy.
+system_prompt_escalation :: proc(policy: tool_policy.Escalation_Policy) -> string {
+	switch policy {
+	case .Deny:
+		return SYSTEM_PROMPT_ESCALATION_DENY
+	case .Allow:
+		return SYSTEM_PROMPT_ESCALATION_ALLOW
+	}
+	return SYSTEM_PROMPT_ESCALATION_DENY
+}
+
+// Builds the system prompt for the main agent from the model name, the skills, the custom
+// prompt settings and the privilege escalation policy of the config. In Replace mode the
+// prompt is only the custom prompt and the date.
 system_prompt_effective :: proc(
 	modelName: string,
 	skills: []settings.Skill,
 	customPrompt: string,
 	mode: settings.System_Prompt_Mode,
+	escalationPolicy: tool_policy.Escalation_Policy,
 	allocator := context.allocator,
 ) -> string {
 	switch mode {
@@ -111,6 +136,13 @@ system_prompt_effective :: proc(
 			result_prompt,
 			"{{skills}}",
 			get_skills_list(skills, allocator),
+			allocator,
+		)
+
+		result_prompt, _ = strings.replace_all(
+			result_prompt,
+			"{{privilege_escalation}}",
+			system_prompt_escalation(escalationPolicy),
 			allocator,
 		)
 

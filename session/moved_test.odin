@@ -280,6 +280,7 @@ test_system_prompt_effective_respects_customization_mode :: proc(t: ^testing.T) 
 		skills,
 		"",
 		.Append,
+		.Deny,
 		context.temp_allocator,
 	)
 	defer delete(defaultPrompt, context.temp_allocator)
@@ -296,13 +297,32 @@ test_system_prompt_effective_respects_customization_mode :: proc(t: ^testing.T) 
 		"expected default system prompt to leave out the disabled skill",
 	)
 	assert(
+		strings.contains(defaultPrompt, SYSTEM_PROMPT_ESCALATION_DENY),
+		"expected default system prompt to say that privilege escalation is denied",
+	)
+	allowPrompt := system_prompt_effective(
+		modelName,
+		skills,
+		"",
+		.Append,
+		.Allow,
+		context.temp_allocator,
+	)
+	defer delete(allowPrompt, context.temp_allocator)
+	assert(
+		strings.contains(allowPrompt, SYSTEM_PROMPT_ESCALATION_ALLOW) &&
+		!strings.contains(allowPrompt, SYSTEM_PROMPT_ESCALATION_DENY),
+		"expected the allow policy to give the allow instruction",
+	)
+	assert(
 		!strings.contains(defaultPrompt, "{model_name}"),
 		"expected model name placeholder to be expanded",
 	)
 	assert(
 		!strings.contains(defaultPrompt, "{{output_formatting}}") &&
 		!strings.contains(defaultPrompt, "{{skills}}") &&
-		!strings.contains(defaultPrompt, "{{attachments}}"),
+		!strings.contains(defaultPrompt, "{{attachments}}") &&
+		!strings.contains(defaultPrompt, "{{privilege_escalation}}"),
 		"expected prompt placeholders to be expanded",
 	)
 
@@ -311,6 +331,7 @@ test_system_prompt_effective_respects_customization_mode :: proc(t: ^testing.T) 
 		skills,
 		"Use tabs.",
 		.Append,
+		.Deny,
 		context.temp_allocator,
 	)
 	defer delete(appendedPrompt, context.temp_allocator)
@@ -324,6 +345,7 @@ test_system_prompt_effective_respects_customization_mode :: proc(t: ^testing.T) 
 		skills,
 		"Only user instructions.",
 		.Replace,
+		.Deny,
 		context.temp_allocator,
 	)
 	defer delete(replacedPrompt, context.temp_allocator)

@@ -135,6 +135,9 @@ session_create :: proc(
 		&config.permissionGrants,
 		allocator,
 	)
+	if session.dispatcherReady {
+		tool_policy.tool_dispatcher_set_escalation(&session.dispatcher, &config.escalation)
+	}
 	session_rebuild_code_index(session)
 	return session, .None
 }

@@ -942,6 +942,13 @@ config_setting_line :: proc(state: ^App_State, setting: Config_Setting) -> strin
 			context.temp_allocator,
 		)
 	}
+	if setting.id == .Privilege_Escalation {
+		return widgets.setting_row_choice(
+			"Privilege escalation",
+			privilege_escalation_label(state.config.escalation.policy),
+			context.temp_allocator,
+		)
+	}
 	if setting.id == .System_Prompt_Mode {
 		return widgets.setting_row_choice(
 			"System prompt mode",
@@ -1081,6 +1088,8 @@ config_setting_label :: proc(id: Config_Setting_ID) -> string {
 		return "Safety model"
 	case .Approval_Method:
 		return "Approval method"
+	case .Privilege_Escalation:
+		return "Privilege escalation"
 	case .Tool_Continuations:
 		return "Tool continuation limit"
 	case .Connect_Timeout:
@@ -1115,6 +1124,16 @@ approval_method_label :: proc(method: settings.Approval_Method) -> string {
 		return "Deny all"
 	}
 	return "Always ask"
+}
+
+privilege_escalation_label :: proc(policy: tool_policy.Escalation_Policy) -> string {
+	switch policy {
+	case .Deny:
+		return "Deny"
+	case .Allow:
+		return "Allow with approval"
+	}
+	return "Deny"
 }
 
 system_prompt_mode_label :: proc(mode: settings.System_Prompt_Mode) -> string {

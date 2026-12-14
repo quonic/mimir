@@ -55,6 +55,8 @@ The initial configuration shape is:
   "safetyProvider": "",
   "safetyModel": "",
   "approvalMethod": "alwaysAsk",
+  "privilegeEscalation": "deny",
+  "escalationCommands": [],
   "toolContinuations": 1000,
   "maxSubagentDepth": 2,
   "maxSubagentsPerSession": 10,
@@ -201,6 +203,42 @@ context window minus the current conversation's estimated size, so replies
 get room to complete without pushing the request past the model's limit. A
 value of `0` falls back to a fixed request size instead.
 
+## Privilege Escalation
+
+`privilegeEscalation` controls shell commands that run a program with elevated
+privileges, such as `sudo`. It defaults to `deny` when omitted. Set it in
+`/config` under `Advanced`, or use one of these JSON values:
+
+- `deny`: Mimir denies an escalation command before `approvalMethod` and
+  permission grants are checked, also under `approveAll`. The system prompt
+  tells the model that escalation is disabled, and the denial tells it to ask
+  you to run the command.
+- `allow`: escalation commands go through `approvalMethod` like other
+  commands, so `approveAll` runs them without asking. Commands have no
+  terminal, so an escalation program that asks for a password fails at once;
+  the model is told to ask you to run the command then.
+
+In both modes, a permission grant never applies to an escalation command,
+because a `commandPrefix` grant also matches commands that are chained after
+the prefix. Only a one-time approval works for an escalation command: in the
+terminal UI, *Allow session* and *Allow always* show a warning and keep the
+dialog open, and ACP clients are offered only *Allow once* and *Deny*.
+
+`escalationCommands` lists the program names that count as escalation. An
+empty list, the default, means `sudo`, `sudo-rs`, `doas`, `su`, `pkexec`,
+`run0`, `systemd-run`, `machinectl`, `gsudo` and `runas`. A non-empty list
+replaces the default list. Each entry is a program name with no whitespace or
+path separator, and is matched without regard to case. `systemd-run` counts
+only without `--user`, and `machinectl` only with its `shell` or `login`
+command. PowerShell's `Start-Process -Verb RunAs` always counts.
+
+Mimir reads each command the way the shell splits it. It finds the program
+after separators, subshells, command substitution, variable assignments,
+redirections and wrappers such as `env`, `nohup` and `xargs`, and it reads the
+scripts of `sh -c`, `bash -c`, `powershell -Command` and `eval`. This is a best
+effort, not a security boundary: a command that builds the program name at run
+time, or a script that runs `sudo` itself, is not detected.
+
 ## Permission Grants
 
 Built-in file operations are confined to Mimir's active project directory.
@@ -229,7 +267,8 @@ configuration. Each grant applies to one canonical project path.
 
 A `directorySubtree` grant applies only to writes in that directory. A
 `commandPrefix` grant applies only when the command runs from the project root
-and starts with the configured command.
+and starts with the configured command. No grant applies to a privilege
+escalation command (see [Privilege Escalation](#privilege-escalation)).
 
 Mimir rejects malformed grants, paths outside the project root, and path
 traversal when it loads the configuration.
@@ -239,7 +278,8 @@ traversal when it loads the configuration.
 `mimir --acp` runs Mimir as an Agent Client Protocol agent for editors (see
 [Using Mimir From an Editor](acp.md)). It has no config keys of its own. ACP
 sessions use the same keys as the terminal UI: the selected provider and model,
-`approvalMethod`, `safetyProvider` and `safetyModel`, `toolContinuations`, the
+`approvalMethod`, `privilegeEscalation` and `escalationCommands`,
+`safetyProvider` and `safetyModel`, `toolContinuations`, the
 subagent limits, the timeouts, `systemPrompt` and `systemPromptMode`,
 `contextWindows`, `disabledSkills` and `permissionGrants`.
 

@@ -403,6 +403,69 @@ test_session_deny_all_settles_without_approval_request :: proc(t: ^testing.T) {
 	_ = t
 }
 
+SUDO_ARGUMENTS :: `{"command":"make && sudo make install"}`
+
+@(test)
+test_session_denies_escalation_before_the_approval_method :: proc(t: ^testing.T) {
+	test: Test_Session
+	// Approve_All would run any other command. The Deny policy is checked first.
+	test_session_init(&test, .Approve_All)
+	defer test_session_destroy(&test)
+	test_queue_tool_turn(&test, "run_in_terminal", SUDO_ARGUMENTS)
+	fake_provider_add_response(&test.provider, false, fake_provider_text_line("ok", true))
+
+	assert(session_submit(test.session, "run") == .None, "expected the turn to start")
+	ended := test_wait_for_turn_end(&test)
+	assert(ended.reason == .Completed, "expected the agent to resume after the denial")
+	assert(test_count_events(&test, Approval_Requested) == 0, "expected no approval request")
+	assert(
+		test_statuses_equal(test_tool_statuses(&test, FIRST_TOOL_CALL_ID), .Denied),
+		"expected the escalation command to be denied without running",
+	)
+	denied, _ := test_find_event(&test, Tool_Call_Updated)
+	assert(
+		denied != nil && denied.output == tool_policy.ESCALATION_DENIED_OUTPUT,
+		"expected the denial to tell the model to ask the user",
+	)
+	notice, _ := test_find_event(&test, Notice)
+	assert(
+		notice != nil && notice.text == "Privilege escalation denied",
+		"expected a privilege escalation notice",
+	)
+	_ = t
+}
+
+@(test)
+test_session_allowed_escalation_needs_one_time_approval :: proc(t: ^testing.T) {
+	test: Test_Session
+	test_session_init(&test, .Always_Ask)
+	defer test_session_destroy(&test)
+	test.config.escalation.policy = .Allow
+	test_queue_tool_turn(&test, "run_in_terminal", SUDO_ARGUMENTS)
+	fake_provider_add_response(&test.provider, false, fake_provider_text_line("ok", true))
+
+	assert(session_submit(test.session, "run") == .None, "expected the turn to start")
+	requested, _ := test_wait_for_event(&test, Approval_Requested)
+	assert(requested != nil, "expected an approval request under the Allow policy")
+	assert(requested.action.escalation, "expected the approval to mark the escalation")
+	assert(
+		session_resolve_approval(test.session, FIRST_TOOL_CALL_ID, .Allow_Session) ==
+		.Approval_Not_Applied,
+		"expected no session grant for an escalation command",
+	)
+	assert(
+		len(test.session.dispatcher.sessionGrants) == 0,
+		"expected the session grants to stay empty",
+	)
+	assert(
+		session_resolve_approval(test.session, FIRST_TOOL_CALL_ID, .Deny) == .None,
+		"expected Deny to resolve the approval",
+	)
+	ended := test_wait_for_turn_end(&test)
+	assert(ended.reason == .Completed, "expected the agent to resume after the denial")
+	_ = t
+}
+
 // Runs a turn that requests pwd under Always_Ask and returns the approval request.
 test_request_pwd_approval :: proc(test: ^Test_Session) -> ^Approval_Requested {
 	test_queue_tool_turn(test, "run_in_terminal", PWD_ARGUMENTS)
