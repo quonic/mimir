@@ -213,12 +213,21 @@ privileges, such as `sudo`. It defaults to `deny` when omitted. Set it in
   permission grants are checked, also under `approveAll`. The system prompt
   tells the model that escalation is disabled, and the denial tells it to ask
   you to run the command.
+- `denyStrict`: the same as `deny`. On Linux, every terminal command also runs
+  with the `no_new_privs` flag, which its child processes inherit. Setuid and
+  setgid bits and file capabilities then give no privileges, so `sudo`, `su`,
+  `doas` and `pkexec` cannot run as root, even from a script or with a
+  `NOPASSWD` rule. Programs that need those privileges for ordinary work fail
+  too, for example rootless `podman` (`newuidmap`), `fusermount`, `newgrp` and,
+  on some distributions, `ping`. `run0` and `systemd-run` ask polkit over D-Bus
+  and are not stopped by the flag; they are still denied by name. On other
+  platforms `denyStrict` is the same as `deny`.
 - `allow`: escalation commands go through `approvalMethod` like other
   commands, so `approveAll` runs them without asking. Commands have no
   terminal, so an escalation program that asks for a password fails at once;
   the model is told to ask you to run the command then.
 
-In both modes, a permission grant never applies to an escalation command,
+In every mode, a permission grant never applies to an escalation command,
 because a `commandPrefix` grant also matches commands that are chained after
 the prefix. Only a one-time approval works for an escalation command: in the
 terminal UI, *Allow session* and *Allow always* show a warning and keep the
@@ -232,12 +241,16 @@ path separator, and is matched without regard to case. `systemd-run` counts
 only without `--user`, and `machinectl` only with its `shell` or `login`
 command. PowerShell's `Start-Process -Verb RunAs` always counts.
 
+Every mode uses this name check. On Linux, `denyStrict` also adds a block that
+a script cannot get around.
+
 Mimir reads each command the way the shell splits it. It finds the program
 after separators, subshells, command substitution, variable assignments,
 redirections and wrappers such as `env`, `nohup` and `xargs`, and it reads the
 scripts of `sh -c`, `bash -c`, `powershell -Command` and `eval`. This is a best
 effort, not a security boundary: a command that builds the program name at run
-time, or a script that runs `sudo` itself, is not detected.
+time, or a script that runs `sudo` itself, is not detected. Use `denyStrict` on
+Linux when that matters.
 
 ## Permission Grants
 

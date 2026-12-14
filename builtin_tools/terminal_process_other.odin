@@ -4,12 +4,16 @@ package builtin_tools
 import "core:c"
 import "core:os"
 import "core:strings"
+import "core:sys/linux"
 import "core:sys/posix"
 
 @(private = "file")
 PIPE_READ :: 0
 @(private = "file")
 PIPE_WRITE :: 1
+// The prctl operation that sets the no_new_privs flag of the calling thread (linux/prctl.h).
+@(private = "file")
+PR_SET_NO_NEW_PRIVS :: 38
 
 // Runs the command of desc to completion and returns its exit code and output. desc.command[0]
 // is the path of the program: PATH is not searched. Standard input is /dev/null. A process that
@@ -22,8 +26,14 @@ PIPE_WRITE :: 1
 // sudo can also use the cached credentials of that terminal and run the command as root with no
 // prompt. This procedure starts the process in a new session that has no controlling terminal,
 // so these programs fail at once.
+//
+// When noNewPrivileges is true, on Linux the process runs with the no_new_privs flag, which its
+// children inherit: setuid and setgid bits and file capabilities do not give more privileges,
+// so sudo, su, doas and pkexec cannot run as root. If the flag cannot be set, the command does
+// not run. On other platforms noNewPrivileges has no effect.
 terminal_process_exec :: proc(
 	desc: os.Process_Desc,
+	noNewPrivileges := false,
 	allocator := context.allocator,
 ) -> (
 	exitCode: int,
@@ -91,6 +101,13 @@ terminal_process_exec :: proc(
 		}
 		if workingDirectory != nil && posix.chdir(workingDirectory) != .OK {
 			terminal_child_fail(statusPipe[PIPE_WRITE])
+		}
+		when ODIN_OS == .Linux {
+			if noNewPrivileges {
+				if errno := linux.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); errno != .NONE {
+					terminal_child_fail(statusPipe[PIPE_WRITE], c.int(errno))
+				}
+			}
 		}
 		posix.execve(path, raw_data(arguments), environment)
 		terminal_child_fail(statusPipe[PIPE_WRITE])
@@ -227,11 +244,14 @@ terminal_close :: proc(fd: ^posix.FD) {
 	}
 }
 
-// Sends errno to the parent through statusFD and ends the child. It uses only
-// async-signal-safe functions.
+// Sends code, or errno when code is 0, to the parent through statusFD and ends the child. It
+// uses only async-signal-safe functions.
 @(private = "file")
-terminal_child_fail :: proc(statusFD: posix.FD) -> ! {
-	code := c.int(posix.errno())
+terminal_child_fail :: proc(statusFD: posix.FD, code: c.int = 0) -> ! {
+	code := code
+	if code == 0 {
+		code = c.int(posix.errno())
+	}
 	posix.write(statusFD, cast([^]byte)&code, size_of(code))
 	posix._exit(127)
 }

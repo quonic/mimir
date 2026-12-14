@@ -11,6 +11,7 @@ run_bash :: proc(
 	script: string,
 	workingDirectory := "",
 	environment: []string = nil,
+	noNewPrivileges := false,
 ) -> (
 	exitCode: int,
 	stdout: string,
@@ -23,7 +24,7 @@ run_bash :: proc(
 		env         = environment,
 	}
 	stdoutBytes, stderrBytes: []byte
-	exitCode, stdoutBytes, stderrBytes, err = terminal_process_exec(desc)
+	exitCode, stdoutBytes, stderrBytes, err = terminal_process_exec(desc, noNewPrivileges)
 	return exitCode, string(stdoutBytes), string(stderrBytes), err
 }
 
@@ -130,6 +131,25 @@ test_terminal_process_uses_working_directory_and_environment :: proc(t: ^testing
 	assert(err == nil, fmt.tprintf("expected no error, got %v", err))
 	assert(exitCode == 0, fmt.tprintf("expected exit code 0, got %d", exitCode))
 	assert(stdout == "/ marker", fmt.tprintf("expected %q, got %q", "/ marker", stdout))
+	_ = t
+}
+
+@(test)
+test_terminal_process_sets_no_new_privileges :: proc(t: ^testing.T) {
+	when ODIN_OS == .Linux {
+		exitCode, stdout, stderr, err := run_bash(
+			`grep NoNewPrivs /proc/self/status`,
+			noNewPrivileges = true,
+		)
+		defer delete(stdout)
+		defer delete(stderr)
+		assert(err == nil, fmt.tprintf("expected no error, got %v", err))
+		assert(exitCode == 0, fmt.tprintf("expected exit code 0, got %d", exitCode))
+		assert(
+			stdout == "NoNewPrivs:\t1\n",
+			fmt.tprintf("expected the no_new_privs flag to be set, got %q", stdout),
+		)
+	}
 	_ = t
 }
 

@@ -1740,7 +1740,7 @@ test_config_modal_selects_privilege_escalation :: proc(t: ^testing.T) {
 		app_has_overlay(&state, widgets.Dropdown_List),
 		"expected privilege escalation dropdown to open",
 	)
-	app_menu_overlay_move(&state, 1) // Deny -> Allow with approval
+	app_menu_overlay_move(&state, 2) // Deny -> Deny (strict) -> Allow with approval
 	app_menu_overlay_activate(&state)
 	assert(
 		state.config.escalation.policy == .Allow,

@@ -42,8 +42,11 @@ foreign kernel32 {
 // inheritable, so a command would hold the connections of other sessions and safety checks
 // open while it runs, and reset them when it exits. This procedure gives the process only its
 // standard input, output and error handles.
+//
+// noNewPrivileges has no effect on Windows.
 terminal_process_exec :: proc(
 	desc: os.Process_Desc,
+	noNewPrivileges := false,
 	allocator := context.allocator,
 ) -> (
 	exitCode: int,

@@ -534,10 +534,12 @@ list_available_shells :: proc() -> string {
 	return joined_shells
 }
 
+// Runs command in the platform shell. noNewPrivileges is passed to terminal_process_exec.
 run_in_terminal :: proc(
 	command: string,
 	working_directory: string = "",
 	timeout: int = 0,
+	noNewPrivileges := false,
 ) -> string {
 	shell := get_default_shell()
 	if shell == "" {
@@ -579,7 +581,11 @@ run_in_terminal :: proc(
 		delete(proc_desc.env, context.allocator)
 	}
 
-	exitCode, stdout, stderr, err := terminal_process_exec(proc_desc, context.allocator)
+	exitCode, stdout, stderr, err := terminal_process_exec(
+		proc_desc,
+		noNewPrivileges,
+		context.allocator,
+	)
 	defer delete(stdout, context.allocator)
 	defer delete(stderr, context.allocator)
 	if err != nil {
@@ -995,7 +1001,13 @@ execute_builtin_tool :: proc(
 			defer delete(resolvedDirectory, dispatcher.allocator)
 			workingDirectory = resolvedDirectory
 		}
-		return run_in_terminal(call.command, workingDirectory, call.timeout)
+		escalationPolicy, _ := tool_policy.tool_dispatcher_escalation(dispatcher)
+		return run_in_terminal(
+			call.command,
+			workingDirectory,
+			call.timeout,
+			escalationPolicy == .Deny_Strict,
+		)
 	case TOOL_REPLACE_STRING_IN_FILE:
 		path, pathOK := tool_policy.permission_resolve_project_path(
 			dispatcher.projectRoot,
