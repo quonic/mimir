@@ -2443,3 +2443,23 @@ test_allow_always_rolls_back_grant_when_save_fails :: proc(t: ^testing.T) {
 	)
 	_ = t
 }
+
+@(test)
+test_app_warns_in_history_when_privileged :: proc(t: ^testing.T) {
+	state := app_init(context.temp_allocator)
+	defer app_destroy(&state)
+	before := len(state.history)
+
+	app_warn_if_privileged(&state, false)
+	assert(len(state.history) == before, "expected no warning when Mimir is not privileged")
+
+	app_warn_if_privileged(&state, true)
+	assert(len(state.history) == before + 1, "expected one warning entry when privileged")
+	entry := state.history[len(state.history) - 1]
+	assert(entry.role == .Note, "expected the warning to be a Note, which the model never sees")
+	assert(
+		entry.content == tool_policy.PRIVILEGED_PROCESS_WARNING,
+		"expected the privileged process warning text",
+	)
+	_ = t
+}

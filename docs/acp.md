@@ -79,6 +79,11 @@ directly). These methods return `-32601`, and the unsupported fields return
 `mcpServers` of `session/new`, ignores them, and writes their names to stderr
 (and sends a warning `notice` when the client supports notices).
 
+**Root warning.** When Mimir runs as root, or as an elevated administrator on
+Windows, every `session/new` writes a warning to stderr after the response (and
+sends a warning `notice` when the client supports notices): every command the
+agent runs has full privileges, and `privilegeEscalation` cannot limit them.
+
 ## Permission Requests
 
 Tool calls go through the same permission checks as in the terminal. Under the

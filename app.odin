@@ -524,6 +524,7 @@ run_app :: proc() {
 		state = app_init_with_home(home, true, context.allocator)
 	}
 	defer app_destroy(&state)
+	app_warn_if_privileged(&state, tool_policy.process_is_privileged())
 
 	raw_state, raw_ok := console.enable_raw_input_mode()
 	if !raw_ok {
@@ -659,6 +660,14 @@ app_flush_pending_input :: proc(state: ^App_State) -> bool {
 	defer app_free_input_event(event)
 	_ = app_dispatch_input_event(state, event)
 	return true
+}
+
+// Adds the startup warning to the history panel when Mimir runs as root or as an elevated
+// administrator. The warning is a Note, so the model does not see it.
+app_warn_if_privileged :: proc(state: ^App_State, privileged: bool) {
+	if privileged {
+		append_history(state, .Note, tool_policy.PRIVILEGED_PROCESS_WARNING)
+	}
 }
 
 append_history :: proc(state: ^App_State, role: History_Role, content: string) {

@@ -161,6 +161,14 @@ handle_session_new :: proc(conn: ^Connection, id: json.Value, params: json.Value
 	connection_log(conn, .Info, "session %s in %s", entry.id, projectRoot)
 	connection_send_result(conn, id, json_object({"sessionId", json.String(entry.id)}))
 
+	if conn.privileged {
+		warning := tool_policy.PRIVILEGED_PROCESS_WARNING
+		connection_log(conn, .Warning, "%s: %s", entry.id, warning)
+		if conn.clientNotices {
+			send_notice(conn, entry, .Warning, warning)
+		}
+	}
+
 	if len(mcpServers) > 0 {
 		names := make([dynamic]string, 0, len(mcpServers), context.temp_allocator)
 		for server in mcpServers {

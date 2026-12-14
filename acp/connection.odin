@@ -56,6 +56,8 @@ Connection :: struct {
 	// The client capabilities that Mimir reads.
 	clientNotices:     bool,
 	clientSubagents:   bool,
+	// Mimir runs as root or as an elevated administrator, so session/new warns the client.
+	privileged:        bool,
 	sessions:          map[string]^ACP_Session,
 	nextSessionNumber: int,
 	// The ID of Mimir's last request to the client.
