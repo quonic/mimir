@@ -55,6 +55,8 @@ AI_Tool_Call_Arguments :: struct {
 	content:           string,
 	patch_content:     string,
 	overwrite:         string,
+	old:               string,
+	new:               string,
 	command:           string,
 	working_directory: string,
 	timeout:           int,
@@ -393,6 +395,8 @@ tool_call_from_ai :: proc(
 		content          = strings.clone(arguments.content, allocator),
 		patchContent     = strings.clone(arguments.patch_content, allocator),
 		overwrite        = strings.clone(arguments.overwrite, allocator),
+		old              = strings.clone(arguments.old, allocator),
+		new              = strings.clone(arguments.new, allocator),
 		command          = strings.clone(arguments.command, allocator),
 		workingDirectory = strings.clone(arguments.working_directory, allocator),
 		timeout          = arguments.timeout,
@@ -410,6 +414,11 @@ tool_call_from_ai :: proc(
 			tool_policy.tool_call_destroy(&call, allocator)
 			return tool_policy.Tool_Call{}, false
 		}
+	}
+	if call.id == builtin_tools.TOOL_REPLACE_STRING_IN_FILE &&
+	   (call.filePath == "" || call.old == "") {
+		tool_policy.tool_call_destroy(&call, allocator)
+		return tool_policy.Tool_Call{}, false
 	}
 	if call.id == builtin_tools.TOOL_PATCH_FILE &&
 	   (call.filePath == "" || call.patchContent == "") {

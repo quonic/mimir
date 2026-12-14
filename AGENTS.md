@@ -17,7 +17,7 @@ Making breaking changes to the project is currently allowed, but it is recommend
 
 - Variable declarations follow the syntax `name: type = value`, where the type can be inferred from the value if it is not explicitly specified. For example, `x := 5` will infer that `x` is of type `int`, while `y: f32 = 3.14` explicitly declares that `y` is of type `f32`. If the type cannot be inferred from the value, it must be explicitly declared to avoid compilation errors.
 - For getting the length of an array, use `len(array)`. This includes strings, slices, and other array-like structures.
-- When freeing memory of a string, use `myString = ""` instead of `delete(myString, allocator)`. Unless we have written our own allocator, we should not use `delete` on strings, as it can lead to double free issues. Setting the string to an empty string is a safer way to free its memory.
+- Assigning `myString = ""` does not free a string; it only drops the reference. Free an owned string with `delete(myString, allocator)`, using the allocator that made it, exactly once. To avoid a double free, delete only strings the code owns (cloned or allocated, not literals or slices of another string), and reset the field to `""` after deleting it if it can be freed again later.
 - `sync.mutex_guard` releases the lock at the end of the statement that calls it. Use it only as `if sync.mutex_guard(&m) { ... }`, with the critical section inside the braces. `if !sync.mutex_guard(&m) { return }` releases the lock right away, so the rest of the procedure runs without it. To hold a lock for a whole procedure, write `sync.mutex_lock(&m)` followed by `defer sync.mutex_unlock(&m)`.
 
 ## Code Style
@@ -36,13 +36,13 @@ Making breaking changes to the project is currently allowed, but it is recommend
 
 ## Continuous Integration
 
-- `.github/workflows/ci.yml` runs `odin check .` and `odin test .` on pushes to `main` and on pull requests, for both Linux and Windows.
+- `.github/workflows/ci.yml` runs `odin check .` and `odin test` on every package listed in its Test step on pushes to `main` and on pull requests, for both Linux and Windows.
 - `.github/workflows/release.yml` builds and publishes release assets for `v*` tags. See `docs/releases.md`.
 
 ## Testing
 
 - Test files: `*_test.odin` (e.g., `chat_test.odin`)
-- Test command: `odin test .`
+- Test command: `odin test <package>` for each package directory (`odin test .` runs only the root package's tests). Run the packages you changed, and the full list in `.github/workflows/ci.yml` before a pull request.
 - Use the built-in testing library from Odin. `import "core:testing"` and any procedures must have `t: ^testing.T,` as the first parameter.
 - Use `assert(a == VALUE, "message that test failed")` for assertions in tests, and provide a clear message that indicates what the expected value was and what the actual value is if the assertion fails.
 
@@ -56,8 +56,8 @@ Making breaking changes to the project is currently allowed, but it is recommend
 
 When adding new configuration options, update all relevant places:
 
-- `config.odin` for the new configuration option
-- `config_test.odin` for tests related to the new configuration option
+- `settings/config.odin` for the new configuration option
+- `config_test.odin` and `settings/settings_test.odin` for tests related to the new configuration option
 - Documentation to include the new configuration option and its purpose
 - Any relevant code that uses the new configuration option should be updated to handle it appropriately
 - Ensure that the new configuration option is properly validated and has appropriate default values if necessary

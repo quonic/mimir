@@ -741,39 +741,56 @@ builtin_ai_tool_definitions :: proc(
 		&definitions,
 		ai.Tool_Definition {
 			name = TOOL_READ_FILE,
-			description = "Read a file in the active project",
-			parametersJSON = `{"type":"object","properties":{"file_path":{"type":"string"}},"required":["file_path"]}`,
+			description = "Read one file in the active project and return its whole text. " +
+			"There is no line range: the entire file comes back in one result. A relative " +
+			"file_path is resolved against the project root. If the file cannot be read, the " +
+			"result starts with \"Error reading file:\".",
+			parametersJSON = `{"type":"object","properties":{"file_path":{"type":"string","description":"Path relative to the project root, or an absolute path"}},"required":["file_path"]}`,
 		},
 	)
 	append(
 		&definitions,
 		ai.Tool_Definition {
 			name = TOOL_READ_SKILL,
-			description = "Load the instructions for an enabled skill by name",
-			parametersJSON = `{"type":"object","properties":{"name":{"type":"string"},"resource":{"type":"string"}},"required":["name"]}`,
+			description = "Load the instructions of an enabled skill, by the name the system " +
+			"prompt's skills list gives. With resource, return one file from inside that " +
+			"skill's directory instead, such as a reference file its instructions link to. " +
+			"Unknown or disabled skills, and resource paths that leave the skill's directory, " +
+			"return an error.",
+			parametersJSON = `{"type":"object","properties":{"name":{"type":"string","description":"The skill's name"},"resource":{"type":"string","description":"Optional path relative to the skill's directory, such as references/guide.md"}},"required":["name"]}`,
 		},
 	)
 	append(
 		&definitions,
 		ai.Tool_Definition {
 			name = TOOL_WRITE_FILE,
-			description = "Write a file in the active project",
-			parametersJSON = `{"type":"object","properties":{"file_path":{"type":"string"},"content":{"type":"string"},"overwrite":{"type":"string","enum":["true","false"]}},"required":["file_path","content"]}`,
+			description = "Create a file in the active project, or replace a whole existing " +
+			"file, with content. overwrite is required: \"false\" fails if the file already " +
+			"exists, \"true\" replaces it. To change part of an existing file, " +
+			"replace_string_in_file or patch_file keep the rest of the file as it is.",
+			parametersJSON = `{"type":"object","properties":{"file_path":{"type":"string","description":"Path relative to the project root, or an absolute path"},"content":{"type":"string","description":"The complete new file text"},"overwrite":{"type":"string","enum":["true","false"]}},"required":["file_path","content","overwrite"]}`,
 		},
 	)
 	append(
 		&definitions,
 		ai.Tool_Definition {
 			name = TOOL_REPLACE_STRING_IN_FILE,
-			description = "Replace a string in a file in the active project",
-			parametersJSON = `{"type":"object","properties":{"file_path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"}},"required":["file_path","old","new"]}`,
+			description = "Replace text in one file in the active project. Every occurrence " +
+			"of old is replaced with new, so include enough surrounding lines in old to match " +
+			"only the place you mean. old must match the file exactly, including whitespace " +
+			"and indentation. Returns \"String not found in file\" when old does not occur.",
+			parametersJSON = `{"type":"object","properties":{"file_path":{"type":"string","description":"Path relative to the project root, or an absolute path"},"old":{"type":"string","description":"Exact existing text; must not be empty"},"new":{"type":"string","description":"Replacement text"}},"required":["file_path","old","new"]}`,
 		},
 	)
 	append(
 		&definitions,
 		ai.Tool_Definition {
 			name = TOOL_PATCH_FILE,
-			description = "Apply a unified diff to an existing file in the active project",
+			description = "Apply a unified diff to one existing file in the active project. " +
+			"patch_content needs --- and +++ file headers and one or more @@ hunk headers. " +
+			"Context and removed lines must match the current file exactly, and each hunk's " +
+			"line counts must match its header. One file per call; it cannot create, delete " +
+			"or rename files. On failure nothing is written and the error names the mismatch.",
 			parametersJSON = `{"type":"object","properties":{"file_path":{"type":"string"},"patch_content":{"type":"string"}},"required":["file_path","patch_content"]}`,
 		},
 	)
@@ -781,17 +798,23 @@ builtin_ai_tool_definitions :: proc(
 		&definitions,
 		ai.Tool_Definition {
 			name = TOOL_IN_TERMINAL,
-			description = "Run a shell command in the active project. Commands run in " +
+			description = "Run one shell command in the active project and wait for it to " +
+			"finish. Commands run non-interactively in " +
 			TERMINAL_SHELL_NAME +
-			".",
-			parametersJSON = `{"type":"object","properties":{"command":{"type":"string"},"working_directory":{"type":"string"},"timeout":{"type":"integer"}},"required":["command"]}`,
+			". There is no timeout, so a command that waits for input or never exits (a " +
+			"server, a watcher) blocks the agent. On exit code 0 the result is JSON with " +
+			"stdout and stderr; on any other exit code it is the code and stderr only.",
+			parametersJSON = `{"type":"object","properties":{"command":{"type":"string"},"working_directory":{"type":"string","description":"Directory relative to the project root; defaults to the project root"}},"required":["command"]}`,
 		},
 	)
 	append(
 		&definitions,
 		ai.Tool_Definition {
 			name = TOOL_LIST_SHELLS,
-			description = "List available shells",
+			description = "List the shells installed on this machine. Informational only: " +
+			"run_in_terminal always uses " +
+			TERMINAL_SHELL_NAME +
+			".",
 			parametersJSON = `{"type":"object","properties":{}}`,
 		},
 	)
@@ -799,7 +822,9 @@ builtin_ai_tool_definitions :: proc(
 		&definitions,
 		ai.Tool_Definition {
 			name = TOOL_LIST_DIRECTORY,
-			description = "List a directory in the active project",
+			description = "List the entries of one directory in the active project, not " +
+			"recursively, as a JSON array of file-info objects (name, path, type, size). A " +
+			"relative directory_path is resolved against the project root.",
 			parametersJSON = `{"type":"object","properties":{"directory_path":{"type":"string"}},"required":["directory_path"]}`,
 		},
 	)
@@ -807,7 +832,8 @@ builtin_ai_tool_definitions :: proc(
 		&definitions,
 		ai.Tool_Definition {
 			name = TOOL_GET_FILE_INFO,
-			description = "Get metadata for a file in the active project",
+			description = "Return metadata for one file or directory in the active project " +
+			"(type, size, permissions, timestamps) as JSON, without reading its contents.",
 			parametersJSON = `{"type":"object","properties":{"file_path":{"type":"string"}},"required":["file_path"]}`,
 		},
 	)
@@ -815,7 +841,10 @@ builtin_ai_tool_definitions :: proc(
 		&definitions,
 		ai.Tool_Definition {
 			name = TOOL_GREP_SEARCH,
-			description = "Search one file with an Odin regular expression and return matching lines",
+			description = "Search one file in the active project with an Odin regular " +
+			"expression and return the matching lines with their line numbers, as JSON. Use " +
+			"it to find the lines you need in a large file instead of reading all of it. It " +
+			"does not search directories.",
 			parametersJSON = `{"type":"object","properties":{"file_path":{"type":"string"},"search_string":{"type":"string","description":"Odin regular expression; case-sensitive unless specified by the pattern"},"max_results":{"type":"integer","description":"Maximum matching lines; defaults to 50 and is capped at 200"}},"required":["file_path","search_string"]}`,
 		},
 	)
@@ -823,7 +852,11 @@ builtin_ai_tool_definitions :: proc(
 		&definitions,
 		ai.Tool_Definition {
 			name = TOOL_RUN_SUBAGENT,
-			description = "Delegate a self-contained task to a child agent and wait for its final answer",
+			description = "Start a child agent on a self-contained task and wait for its " +
+			"final answer. The child sees only task, not this conversation, so put every " +
+			"path, constraint and finding it needs into task. It is worth it for a sizeable, " +
+			"independent piece of work whose result fits in a short answer; small lookups " +
+			"are faster to do directly.",
 			parametersJSON = `{"type":"object","properties":{"task":{"type":"string","description":"The self-contained task for the subagent to complete"},"tools":{"type":"array","items":{"type":"string"},"description":"Names of tools the subagent is allowed to use"},"depth":{"type":"integer","description":"How many further levels of subagents this subagent may itself spawn"}},"required":["task","tools"]}`,
 		},
 	)
@@ -833,16 +866,21 @@ builtin_ai_tool_definitions :: proc(
 		&definitions,
 		ai.Tool_Definition {
 			name = "search_code",
-			description = "Semantically search the active project for code relevant to a query",
-			parametersJSON = `{"type":"object","properties":{"query":{"type":"string"},"max_results":{"type":"integer"}},"required":["query"]}`,
+			description = "Search the active project's code by meaning: return the indexed " +
+			"code chunks most related to a natural-language query, with their file paths, " +
+			"as JSON. Needs a configured embedding model and returns an error without one. " +
+			"For exact identifiers or strings, find_code is the precise search.",
+			parametersJSON = `{"type":"object","properties":{"query":{"type":"string"},"max_results":{"type":"integer","description":"Defaults to 5 and is capped at 10"}},"required":["query"]}`,
 		},
 	)
 	append(
 		&definitions,
 		ai.Tool_Definition {
 			name = "find_code",
-			description = "Find exact text in active-project code, including identifiers and signatures",
-			parametersJSON = `{"type":"object","properties":{"query":{"type":"string"},"max_results":{"type":"integer"}},"required":["query"]}`,
+			description = "Find exact text across the active project's code files, such as " +
+			"an identifier or a signature, and return the matches with their file paths, as " +
+			"JSON. Needs no embedding model.",
+			parametersJSON = `{"type":"object","properties":{"query":{"type":"string"},"max_results":{"type":"integer","description":"Defaults to 5 and is capped at 10"}},"required":["query"]}`,
 		},
 	)
 	return definitions
