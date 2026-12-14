@@ -463,8 +463,13 @@ WINDOWS_POWERSHELL_PATH :: `C:\Windows\System32\WindowsPowerShell\v1.0\powershel
 // The shell that run_in_terminal uses, as told to the model in the tool description.
 when ODIN_OS == .Windows {
 	TERMINAL_SHELL_NAME :: "Windows PowerShell"
+	TERMINAL_INPUT_NOTE :: ", with no input"
 } else {
 	TERMINAL_SHELL_NAME :: "bash"
+	// terminal_process_exec starts commands with no controlling terminal.
+	TERMINAL_INPUT_NOTE ::
+		", with no input and no terminal, so a command that asks for a password (sudo, ssh) " +
+		"fails at once"
 }
 
 get_default_shell :: proc() -> string {
@@ -801,7 +806,8 @@ builtin_ai_tool_definitions :: proc(
 			description = "Run one shell command in the active project and wait for it to " +
 			"finish. Commands run non-interactively in " +
 			TERMINAL_SHELL_NAME +
-			". There is no timeout, so a command that waits for input or never exits (a " +
+			TERMINAL_INPUT_NOTE +
+			". There is no timeout, so a command that never exits (a " +
 			"server, a watcher) blocks the agent. On exit code 0 the result is JSON with " +
 			"stdout and stderr; on any other exit code it is the code and stderr only.",
 			parametersJSON = `{"type":"object","properties":{"command":{"type":"string"},"working_directory":{"type":"string","description":"Directory relative to the project root; defaults to the project root"}},"required":["command"]}`,
