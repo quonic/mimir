@@ -93,6 +93,15 @@ when ODIN_OS == .Linux {
 } else {
 	SYSTEM_PROMPT_ESCALATION_DENY_STRICT :: SYSTEM_PROMPT_ESCALATION_DENY
 }
+// The model must not read this as a ban: the tool call is how it asks the user.
+SYSTEM_PROMPT_ESCALATION_ASK_USER ::
+	"When a task needs a command that runs with elevated privileges (such as sudo), call the " +
+	"run_in_terminal tool with that command as usual. Do not refuse it, and do not ask the " +
+	"user to run it in your reply: the tool call is how you ask. Mimir shows the command to " +
+	"the user, who can run it in their own terminal and enter their password there, and " +
+	"gives you the exit code, not the output. This is the only way such commands run: you " +
+	"cannot run them yourself, so do not offer to. If the user declines, the tool result " +
+	"says so."
 SYSTEM_PROMPT_ESCALATION_ALLOW ::
 	"Commands that run with elevated privileges (such as sudo) need the user's approval, and " +
 	"they cannot ask for a password. If one fails because it needs a password, tell the user " +
@@ -105,6 +114,8 @@ system_prompt_escalation :: proc(policy: tool_policy.Escalation_Policy) -> strin
 		return SYSTEM_PROMPT_ESCALATION_DENY
 	case .Deny_Strict:
 		return SYSTEM_PROMPT_ESCALATION_DENY_STRICT
+	case .Ask_User:
+		return SYSTEM_PROMPT_ESCALATION_ASK_USER
 	case .Allow:
 		return SYSTEM_PROMPT_ESCALATION_ALLOW
 	}

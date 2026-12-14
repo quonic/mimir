@@ -84,7 +84,9 @@ directly). These methods return `-32601`, and the unsupported fields return
 Tool calls go through the same permission checks as in the terminal. Under the
 default `privilegeEscalation` value, `deny`, a privilege escalation command
 such as `sudo` is denied before anything else, and the client is not asked
-(see [Privilege Escalation](configuration.md#privilege-escalation)).
+(see [Privilege Escalation](configuration.md#privilege-escalation)). ACP has no
+terminal to give the command to the user, so `askUser` also denies it, and the
+model is told to ask the user to run the command.
 `approvalMethod` from the config is applied next:
 
 - `approveAll` and `denyAll` settle every call without asking the client.

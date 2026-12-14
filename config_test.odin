@@ -370,6 +370,16 @@ test_parse_config_rejects_invalid_escalation_settings :: proc(t: ^testing.T) {
 		"expected privilegeEscalation denyStrict to parse",
 	)
 
+	askPayload := `{
+  "privilegeEscalation": "askUser",
+  "providers": []
+}`
+	askConfig, askErr := settings.parse_config_from_json(askPayload, context.temp_allocator)
+	assert(
+		askErr == .None && askConfig.escalation.policy == .Ask_User,
+		"expected privilegeEscalation askUser to parse",
+	)
+
 	emptyPayload := `{
   "escalationCommands": [""],
   "providers": []

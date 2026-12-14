@@ -162,7 +162,12 @@ render_approval_modal :: proc(batch: ^console.Batch, parent: console.Region, sta
 	}
 
 	row := interior.top_row
-	write_clipped_line(batch, row, interior.left_column, width, "Approve this tool call?")
+	userRun := state.approvalView.active && state.approvalView.userRun
+	question := "Approve this tool call?"
+	if userRun {
+		question = "This command needs elevated privileges. Run it in your terminal?"
+	}
+	write_clipped_line(batch, row, interior.left_column, width, question)
 	row += 2
 	if state.approvalView.active {
 		action := state.approvalView.action
@@ -227,12 +232,22 @@ render_approval_modal :: proc(batch: ^console.Batch, parent: console.Region, sta
 	}
 
 	labels := [4]string{"Allow once", "Allow session", "Allow always", "Deny"}
-	for label, index in labels {
+	choices := [4]session.Approval_Choice{.Allow_Once, .Allow_Session, .Allow_Always, .Deny}
+	shownLabels := labels[:]
+	shownChoices := choices[:]
+	if userRun {
+		labels[0] = "Run in my terminal"
+		labels[1] = "Deny"
+		choices[1] = .Deny
+		shownLabels = labels[:2]
+		shownChoices = choices[:2]
+	}
+	for label, index in shownLabels {
 		if row > interior.bottom_row {
 			break
 		}
 		prefix := "  "
-		selected := int(state.approvalView.choice) == index
+		selected := state.approvalView.choice == shownChoices[index]
 		if app_approval_safety_ready(state) && selected {
 			prefix = "> "
 		}
@@ -1132,6 +1147,8 @@ privilege_escalation_label :: proc(policy: tool_policy.Escalation_Policy) -> str
 		return "Deny"
 	case .Deny_Strict:
 		return "Deny (strict)"
+	case .Ask_User:
+		return "Ask me to run it"
 	case .Allow:
 		return "Allow with approval"
 	}

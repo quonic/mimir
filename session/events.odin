@@ -93,6 +93,10 @@ Approval_Requested :: struct {
 	toolCallID: string,
 	action:     tool_policy.Permission_Action,
 	safety:     Approval_Safety,
+	// The user is asked to run the command in their own terminal (privilegeEscalation
+	// askUser). The front end runs it and answers with session_complete_user_run, or answers
+	// Deny. The other choices are not applied.
+	userRun:    bool,
 }
 
 Approval_Safety_Updated :: struct {

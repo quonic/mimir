@@ -12,6 +12,9 @@ Escalation_Policy :: enum int {
 	// setuid programs and file capabilities cannot give a command more privileges. On other
 	// platforms it is the same as Deny.
 	Deny_Strict,
+	// Mimir does not run escalation commands. A front end with a terminal asks the user to run
+	// the command there (User_Run_Required); a front end without one denies it.
+	Ask_User,
 	// Escalation commands go through the approval method, but no permission grant matches
 	// them.
 	Allow,
@@ -22,7 +25,7 @@ escalation_policy_denies :: proc(policy: Escalation_Policy) -> bool {
 	switch policy {
 	case .Deny, .Deny_Strict:
 		return true
-	case .Allow:
+	case .Ask_User, .Allow:
 		return false
 	}
 	return true
@@ -73,6 +76,13 @@ ESCALATION_DENIED_OUTPUT ::
 	"disabled. Do not look for another way to get elevated privileges. Tell the user the " +
 	"exact command and ask them to run it."
 
+// The tool result for an escalation command under Ask_User when the front end has no terminal
+// to give the command to.
+ESCALATION_USER_RUN_UNAVAILABLE_OUTPUT ::
+	"Permission denied: commands that run with elevated privileges (such as sudo) must be run " +
+	"by the user, and this client cannot run them in the user's terminal. Tell the user the " +
+	"exact command and ask them to run it."
+
 // The depth limit for commands inside commands (bash -c, eval, $(...) is not counted).
 @(private = "file")
 ESCALATION_MAX_DEPTH :: 4
@@ -91,6 +101,8 @@ escalation_policy_from_string :: proc(value: string) -> (Escalation_Policy, bool
 		return .Deny, true
 	case "denyStrict":
 		return .Deny_Strict, true
+	case "askUser":
+		return .Ask_User, true
 	case "allow":
 		return .Allow, true
 	}
@@ -103,6 +115,8 @@ escalation_policy_to_string :: proc(policy: Escalation_Policy) -> string {
 		return "deny"
 	case .Deny_Strict:
 		return "denyStrict"
+	case .Ask_User:
+		return "askUser"
 	case .Allow:
 		return "allow"
 	}

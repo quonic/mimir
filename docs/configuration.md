@@ -222,6 +222,16 @@ privileges, such as `sudo`. It defaults to `deny` when omitted. Set it in
   on some distributions, `ping`. `run0` and `systemd-run` ask polkit over D-Bus
   and are not stopped by the flag; they are still denied by name. On other
   platforms `denyStrict` is the same as `deny`.
+- `askUser`: Mimir does not run escalation commands itself. In the terminal
+  UI, the approval dialog asks *This command needs elevated privileges. Run it
+  in your terminal?* and offers *Run in my terminal* and *Deny*, whatever
+  `approvalMethod` is. *Run in my terminal* leaves the full-screen UI and runs
+  the command in your terminal, so `sudo` asks you for the password itself:
+  the password does not go through Mimir or the model. Ctrl+C stops the
+  command, not Mimir. When the command ends, press Enter to return to Mimir.
+  The model gets the exit code, not the output. ACP clients and the headless
+  harness have no terminal to give the command to, so there `askUser` is the
+  same as `deny`, and the model is told to ask you to run the command.
 - `allow`: escalation commands go through `approvalMethod` like other
   commands, so `approveAll` runs them without asking. Commands have no
   terminal, so an escalation program that asks for a password fails at once;
