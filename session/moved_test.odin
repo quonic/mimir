@@ -314,6 +314,19 @@ test_system_prompt_effective_respects_customization_mode :: proc(t: ^testing.T) 
 		strings.contains(strictPrompt, SYSTEM_PROMPT_ESCALATION_DENY),
 		"expected the denyStrict policy to give the strict deny instruction",
 	)
+	askPrompt := system_prompt_effective(
+		modelName,
+		skills,
+		"",
+		.Append,
+		.Ask_User,
+		context.temp_allocator,
+	)
+	defer delete(askPrompt, context.temp_allocator)
+	assert(
+		strings.contains(askPrompt, SYSTEM_PROMPT_ESCALATION_ASK_USER),
+		"expected the askUser policy to give the ask-user instruction",
+	)
 	allowPrompt := system_prompt_effective(
 		modelName,
 		skills,

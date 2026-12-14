@@ -466,10 +466,12 @@ when ODIN_OS == .Windows {
 	TERMINAL_INPUT_NOTE :: ", with no input"
 } else {
 	TERMINAL_SHELL_NAME :: "bash"
-	// terminal_process_exec starts commands with no controlling terminal.
+	// terminal_process_exec starts commands with no controlling terminal. Commands with
+	// elevated privileges are not named here: the system prompt describes them for the
+	// privilegeEscalation setting.
 	TERMINAL_INPUT_NOTE ::
-		", with no input and no terminal, so a command that asks for a password (sudo, ssh) " +
-		"fails at once"
+		", with no input and no terminal, so a command that asks for a password or " +
+		"passphrase (such as ssh) fails at once"
 }
 
 get_default_shell :: proc() -> string {
@@ -910,7 +912,8 @@ execute_builtin_tool :: proc(
 	switch prepared.decision {
 	case .Denied:
 		return "Permission denied."
-	case .Denied_Escalation:
+	case .Denied_Escalation, .User_Run_Required:
+		// A user-run command never runs on the tool worker.
 		return tool_policy.ESCALATION_DENIED_OUTPUT
 	case .Approval_Required, .Allowed_Read_Only, .Allowed_Session, .Allowed_Persistent:
 	// The caller has either received policy approval or explicitly authorized this call once.

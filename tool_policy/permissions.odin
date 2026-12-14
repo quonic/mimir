@@ -62,6 +62,9 @@ Permission_Decision :: enum int {
 	// The command runs a program with elevated privileges and the escalation policy denies
 	// it.
 	Denied_Escalation,
+	// The command runs a program with elevated privileges and the escalation policy is
+	// Ask_User: the user runs it in their own terminal, or it is denied.
+	User_Run_Required,
 }
 
 // Recognizes a `C:\`/`C:/` drive-letter root; UNC and relative-drive paths are not supported.
@@ -234,6 +237,9 @@ permission_action_decision :: proc(
 	}
 	if action.escalation && escalation_policy_denies(escalationPolicy) {
 		return .Denied_Escalation
+	}
+	if action.escalation && escalationPolicy == .Ask_User {
+		return .User_Run_Required
 	}
 
 	for grant in sessionGrants {

@@ -466,6 +466,121 @@ test_session_allowed_escalation_needs_one_time_approval :: proc(t: ^testing.T) {
 	_ = t
 }
 
+@(test)
+test_session_ask_user_denies_without_a_user_terminal :: proc(t: ^testing.T) {
+	test: Test_Session
+	test_session_init(&test, .Approve_All)
+	defer test_session_destroy(&test)
+	test.config.escalation.policy = .Ask_User
+	assert(
+		session_escalation_policy(test.session) == .Deny,
+		"expected askUser to act as deny without a user terminal",
+	)
+	test_queue_tool_turn(&test, "run_in_terminal", SUDO_ARGUMENTS)
+	fake_provider_add_response(&test.provider, false, fake_provider_text_line("ok", true))
+
+	assert(session_submit(test.session, "run") == .None, "expected the turn to start")
+	ended := test_wait_for_turn_end(&test)
+	assert(ended.reason == .Completed, "expected the agent to resume after the denial")
+	assert(test_count_events(&test, Approval_Requested) == 0, "expected no approval request")
+	denied, _ := test_find_event(&test, Tool_Call_Updated)
+	assert(
+		denied != nil && denied.output == tool_policy.ESCALATION_USER_RUN_UNAVAILABLE_OUTPUT,
+		"expected the denial to say that the client cannot hand the command to the user",
+	)
+	_ = t
+}
+
+// Starts a turn that runs SUDO_ARGUMENTS under askUser with a user terminal, and returns the
+// approval request.
+test_request_user_run :: proc(test: ^Test_Session) -> ^Approval_Requested {
+	test.config.escalation.policy = .Ask_User
+	session_set_user_run_supported(test.session, true)
+	test_queue_tool_turn(test, "run_in_terminal", SUDO_ARGUMENTS)
+	fake_provider_add_response(&test.provider, false, fake_provider_text_line("ok", true))
+	assert(session_submit(test.session, "run") == .None, "expected the turn to start")
+	requested, _ := test_wait_for_event(test, Approval_Requested)
+	assert(requested != nil, "expected an approval request for the user run")
+	return requested
+}
+
+@(test)
+test_session_ask_user_completes_with_the_exit_code :: proc(t: ^testing.T) {
+	test: Test_Session
+	// Approve_All does not apply to a command that the user runs.
+	test_session_init(&test, .Approve_All)
+	defer test_session_destroy(&test)
+	requested := test_request_user_run(&test)
+	assert(requested.userRun, "expected the approval request to be a user run")
+	assert(
+		requested.safety.status == .Not_Checked,
+		"expected no safety check for a user run",
+	)
+	assert(
+		session_resolve_approval(test.session, FIRST_TOOL_CALL_ID, .Allow_Once) ==
+		.Approval_Not_Applied,
+		"expected Allow_Once not to run a user-run command on the tool worker",
+	)
+	assert(
+		session_complete_user_run(
+			test.session,
+			FIRST_TOOL_CALL_ID,
+			User_Run_Result{started = true, exitCode = 3},
+		) ==
+		.None,
+		"expected the user run to complete",
+	)
+	ended := test_wait_for_turn_end(&test)
+	assert(ended.reason == .Completed, "expected the agent to resume after the user run")
+	assert(
+		test_statuses_equal(
+			test_tool_statuses(&test, FIRST_TOOL_CALL_ID),
+			.Awaiting_Approval,
+			.Running,
+			.Failed,
+		),
+		"expected a non-zero exit code to fail the tool call",
+	)
+	output := ""
+	for &event in test.events {
+		if update, ok := event.(Tool_Call_Updated); ok && update.status == .Failed {
+			output = update.output
+		}
+	}
+	assert(
+		strings.contains(output, "Exit code: 3"),
+		fmt.tprintf("expected the model to get the exit code, got %q", output),
+	)
+	resolved, _ := test_find_event(&test, Approval_Resolved)
+	assert(resolved != nil && resolved.choice == .Allow_Once, "expected the approval to resolve")
+	_ = t
+}
+
+@(test)
+test_session_ask_user_deny_tells_the_model :: proc(t: ^testing.T) {
+	test: Test_Session
+	test_session_init(&test, .Always_Ask)
+	defer test_session_destroy(&test)
+	_ = test_request_user_run(&test)
+	assert(
+		session_resolve_approval(test.session, FIRST_TOOL_CALL_ID, .Deny) == .None,
+		"expected Deny to resolve the user run",
+	)
+	ended := test_wait_for_turn_end(&test)
+	assert(ended.reason == .Completed, "expected the agent to resume after the denial")
+	output := ""
+	for &event in test.events {
+		if update, ok := event.(Tool_Call_Updated); ok && update.status == .Denied {
+			output = update.output
+		}
+	}
+	assert(
+		output == "Permission denied: the user chose not to run this command.",
+		fmt.tprintf("expected the user's refusal in the output, got %q", output),
+	)
+	_ = t
+}
+
 // Runs a turn that requests pwd under Always_Ask and returns the approval request.
 test_request_pwd_approval :: proc(test: ^Test_Session) -> ^Approval_Requested {
 	test_queue_tool_turn(test, "run_in_terminal", PWD_ARGUMENTS)

@@ -5,6 +5,7 @@ import "../ai"
 import "../approval_safety"
 import "../settings"
 import "../tool_policy"
+import "core:fmt"
 import "core:mem"
 import "core:strings"
 
@@ -32,6 +33,8 @@ Pending_Approval :: struct {
 	agentRequestID:  string,
 	// True when the approval method uses the safety classifier for this call.
 	safetyRequested: bool,
+	// The user is asked to run the command in their own terminal (see Approval_Requested).
+	userRun:         bool,
 	safety:          approval_safety.State,
 }
 
@@ -88,7 +91,8 @@ session_prepare_approval :: proc(
 
 	approvalCall := tool_policy.tool_call_clone(call, allocator)
 	prepared := tool_policy.tool_dispatch_prepare(&session.dispatcher, approvalCall)
-	if prepared.decision != .Approval_Required || !prepared.actionOK {
+	userRun := prepared.decision == .User_Run_Required && session.userRunSupported
+	if (prepared.decision != .Approval_Required && !userRun) || !prepared.actionOK {
 		tool_policy.tool_dispatch_result_destroy(&prepared, allocator)
 		tool_policy.tool_call_destroy(&approvalCall, allocator)
 		return false
@@ -104,6 +108,11 @@ session_prepare_approval :: proc(
 	if requestID != "" {
 		approval.agentRequestID = strings.clone(requestID, allocator)
 	}
+	approval.userRun = userRun
+	// The user decides about a command that they run themselves: no safety check.
+	if userRun {
+		return true
+	}
 	if session.approvalMethod == .Approve_Safe ||
 	   (session.approvalMethod == .Always_Ask && prepared.action.effect == .Execute) {
 		approval.safetyRequested = true
@@ -113,7 +122,8 @@ session_prepare_approval :: proc(
 }
 
 // Makes an agent tool call the pending approval and runs the approval method. Approve_All and
-// Deny_All settle the call here, without an Approval_Requested event. Otherwise the call waits
+// Deny_All settle the call here, without an Approval_Requested event. A user-run call always
+// asks the front end: the approval method does not apply to it. Otherwise the call waits
 // for a choice, or, under Approve_Safe, for the safety verdict (see
 // session_poll_pending_approval).
 session_request_approval :: proc(
@@ -126,14 +136,16 @@ session_request_approval :: proc(
 		return .Rejected
 	}
 	session_emit_tool_call_updated(session, call.callID, .Awaiting_Approval)
-	switch session.approvalMethod {
-	case .Approve_All:
-		_ = session_settle_approval(session, .Allow_Once, false)
-		return .Settled
-	case .Deny_All:
-		_ = session_settle_approval(session, .Deny, false)
-		return .Settled
-	case .Always_Ask, .Approve_Safe:
+	if !session.approval.userRun {
+		switch session.approvalMethod {
+		case .Approve_All:
+			_ = session_settle_approval(session, .Allow_Once, false)
+			return .Settled
+		case .Deny_All:
+			_ = session_settle_approval(session, .Deny, false)
+			return .Settled
+		case .Always_Ask, .Approve_Safe:
+		}
 	}
 	allocator := session.allocator
 	session_emit(
@@ -142,6 +154,7 @@ session_request_approval :: proc(
 			toolCallID = strings.clone(session.approval.call.callID, allocator),
 			action = permission_action_copy(session.approval.prepared.action, allocator),
 			safety = pending_approval_safety(&session.approval, allocator),
+			userRun = session.approval.userRun,
 		},
 	)
 	_ = session_apply_safe_approval(session)
@@ -154,7 +167,9 @@ session_request_approval :: proc(
 // Under Approve_Safe, approves the pending approval when the safety verdict is safe. It
 // returns true when it approved the call.
 session_apply_safe_approval :: proc(session: ^Session) -> bool {
-	if !pending_approval_active(&session.approval) || session.approvalMethod != .Approve_Safe {
+	if !pending_approval_active(&session.approval) ||
+	   session.approvalMethod != .Approve_Safe ||
+	   session.approval.userRun {
 		return false
 	}
 	approval := &session.approval
@@ -222,8 +237,15 @@ session_settle_approval :: proc(
 	approval := &session.approval
 	allocator := session.dispatcher.allocator
 	toolCallID := approval.call.callID
+	if approval.userRun && choice != .Deny {
+		// The front end runs the command and calls session_complete_user_run.
+		return .Approval_Not_Applied
+	}
 	if choice == .Deny {
 		output := "Permission denied."
+		if approval.userRun {
+			output = "Permission denied: the user chose not to run this command."
+		}
 		session_emit_tool_call_updated(session, toolCallID, .Denied, output)
 		if !agent.agent_id_is_none(approval.agentID) && approval.agentRequestID != "" {
 			_ = agent.runtime_resolve_tool(
@@ -279,6 +301,73 @@ session_settle_approval :: proc(
 	session_emit_tool_call_updated(session, toolCallID, .Running)
 	session_run_allowed_tool(session, approval.call, approval.agentID, approval.agentRequestID)
 	session_finish_approval(session, choice, announce)
+	return .None
+}
+
+// User_Run_Result is what the front end reports after it ran a user-run command in the user's
+// terminal.
+User_Run_Result :: struct {
+	// The command started. When false, startError says why.
+	started:    bool,
+	exitCode:   int,
+	startError: string,
+}
+
+// Completes the pending user-run approval toolCallID with the result of the command that the
+// user ran in their terminal. The model gets the exit code; the output is not captured.
+session_complete_user_run :: proc(
+	session: ^Session,
+	toolCallID: string,
+	result: User_Run_Result,
+) -> Session_Error {
+	if session == nil {
+		return .Invalid_Argument
+	}
+	approval := &session.approval
+	if !pending_approval_active(approval) || !approval.userRun {
+		return .No_Pending_Approval
+	}
+	if toolCallID != approval.call.callID {
+		return .Unknown_Tool_Call
+	}
+
+	output: string
+	isError: bool
+	if result.started {
+		output = fmt.tprintf(
+			"The user ran the command in their own terminal. Exit code: %d. Commands with " +
+			"elevated privileges always run this way: Mimir cannot run them for you, and it " +
+			"does not capture their output. Ask the user if you need the output.",
+			result.exitCode,
+		)
+		isError = result.exitCode != 0
+	} else {
+		output = fmt.tprintf(
+			"The command could not be started in the user's terminal: %s",
+			result.startError,
+		)
+		isError = true
+	}
+	status := Tool_Call_Status.Completed
+	if isError {
+		status = .Failed
+	}
+	session_emit_tool_call_updated(session, toolCallID, .Running)
+	session_emit_tool_call_updated(session, toolCallID, status, output)
+	if !agent.agent_id_is_none(approval.agentID) && approval.agentRequestID != "" {
+		runtime := &session.host.runtime
+		if agent.runtime_resolve_tool(
+			   runtime,
+			   approval.agentID,
+			   approval.agentRequestID,
+			   .Allowed,
+			   "",
+		   ) ==
+		   .None {
+			_ = agent.runtime_finish_tool(runtime, approval.agentID, output, isError)
+		}
+	}
+	session_finish_approval(session, .Allow_Once, true)
 	return .None
 }
 

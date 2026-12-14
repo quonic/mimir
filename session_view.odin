@@ -38,6 +38,9 @@ Approval_View :: struct {
 	action:     tool_policy.Permission_Action,
 	safety:     session.Approval_Safety,
 	choice:     session.Approval_Choice,
+	// The user is asked to run the command in their own terminal: the overlay offers "Run in
+	// my terminal" and Deny.
+	userRun:    bool,
 }
 
 // Advances the session and shows its events. It returns true when the screen needs a redraw.
@@ -268,6 +271,7 @@ app_show_approval_request :: proc(state: ^App_State, request: session.Approval_R
 		action     = session.permission_action_copy(request.action, context.allocator),
 		safety     = session.approval_safety_copy(request.safety, context.allocator),
 		choice     = .Allow_Once,
+		userRun    = request.userRun,
 	}
 	for overlay in state.overlayStack {
 		if _, isApproval := overlay.(Approval_Overlay); isApproval {
@@ -304,6 +308,11 @@ app_approval_safety_ready :: proc(state: ^App_State) -> bool {
 app_apply_approval_choice :: proc(state: ^App_State, choice: session.Approval_Choice) {
 	if !app_approval_pending(state) {
 		app_pop_overlay_if(state, Approval_Overlay)
+		return
+	}
+	if state.approvalView.userRun && choice != .Deny {
+		// run_app runs the command in the user's terminal and completes the approval.
+		app_request_user_run(state)
 		return
 	}
 	_ = session.session_resolve_approval(state.session, state.approvalView.toolCallID, choice)

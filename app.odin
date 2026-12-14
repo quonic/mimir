@@ -179,6 +179,8 @@ App_State :: struct {
 	// The agent session: the agent loop, tools, approvals and transcript (ADR-0002).
 	session:                 ^session.Session,
 	approvalView:            Approval_View,
+	// A command that the user agreed to run in their terminal; run_app runs it.
+	userRunRequest:          User_Run_Request,
 	// The history line that receives streamed assistant text, or -1.
 	assistantHistoryIndex:   int,
 	spinner:                 Assistant_Spinner,
@@ -438,6 +440,7 @@ app_destroy :: proc(state: ^App_State) {
 	session.session_destroy(state.session)
 	state.session = nil
 	app_clear_approval_view(state)
+	app_clear_user_run_request(state)
 	app_clear_tool_history(state)
 	delete(state.toolHistory)
 	delete(state.statusText, context.allocator)
@@ -528,6 +531,8 @@ run_app :: proc() {
 		return
 	}
 	defer console.restore_raw_input_mode(&raw_state)
+	// run_app owns the terminal, so it can hand a command to the user (app_run_user_command).
+	session.session_set_user_run_supported(state.session, true)
 
 	_, _ = console.write(console.terminal_app_start_sequence())
 	defer console.write(console.terminal_app_stop_sequence())
@@ -606,6 +611,10 @@ run_app :: proc() {
 			}
 		}
 		if app_tick_menu_overlay(&state) {
+			frameDirty = true
+		}
+		if state.userRunRequest.active {
+			app_run_user_command(&state, &raw_state)
 			frameDirty = true
 		}
 		if frameDirty {
@@ -1400,6 +1409,15 @@ app_handle_chat_event :: proc(state: ^App_State, event: term_input.Input_Event) 
 // into approval choices. The decision logic is in the session package.
 
 app_move_approval_choice :: proc(state: ^App_State, delta: int) {
+	if state.approvalView.userRun {
+		// A user run offers only "Run in my terminal" (Allow_Once) and Deny.
+		if state.approvalView.choice == .Deny {
+			state.approvalView.choice = .Allow_Once
+		} else {
+			state.approvalView.choice = .Deny
+		}
+		return
+	}
 	choice := int(state.approvalView.choice) + delta
 	if choice < int(session.Approval_Choice.Allow_Once) {
 		choice = int(session.Approval_Choice.Deny)
@@ -1484,9 +1502,16 @@ app_handle_approval_event_with_safety_ready :: proc(
 			state.approvalView.choice = .Allow_Once
 			return true
 		case '2':
+			if state.approvalView.userRun {
+				state.approvalView.choice = .Deny
+				return true
+			}
 			state.approvalView.choice = .Allow_Session
 			return true
 		case '3':
+			if state.approvalView.userRun {
+				return true
+			}
 			state.approvalView.choice = .Allow_Always
 			return true
 		case '4':

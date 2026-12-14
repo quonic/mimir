@@ -38,6 +38,9 @@ Session :: struct {
 	host:                    Agent_Host,
 	toolExecution:           Tool_Execution_State,
 	approval:                Pending_Approval,
+	// The front end can run a command in the user's terminal (session_complete_user_run).
+	// Without it, Ask_User denies escalation commands.
+	userRunSupported:        bool,
 	transcript:              Transcript,
 	events:                  [dynamic]Session_Event,
 	// Every tool call ID that the session gave out. Models can repeat their IDs (Ollama numbers
@@ -316,6 +319,25 @@ session_set_model :: proc(session: ^Session, providerName, model: string) {
 		delete(session.model, session.allocator)
 		session.model = strings.clone(model, session.allocator)
 	}
+}
+
+// Tells the session whether its front end can run a command in the user's terminal. The
+// terminal UI sets it once it has the terminal; ACP and the headless harness do not.
+session_set_user_run_supported :: proc(session: ^Session, supported: bool) {
+	if session == nil {
+		return
+	}
+	session.userRunSupported = supported
+}
+
+// Returns the escalation policy that the session applies: Ask_User is Deny when the front end
+// cannot run a command in the user's terminal.
+session_escalation_policy :: proc(session: ^Session) -> tool_policy.Escalation_Policy {
+	policy := session.config.escalation.policy
+	if policy == .Ask_User && !session.userRunSupported {
+		return .Deny
+	}
+	return policy
 }
 
 // Sets the approval method of this session. The next approval request uses it.

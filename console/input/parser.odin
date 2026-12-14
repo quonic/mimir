@@ -19,9 +19,17 @@ Csi_Field :: struct {
 // by a primary Device Attributes request used purely as a sentinel. Feed the
 // terminal's reply back into `input_push_byte` like any other input; the
 // replies are consumed internally and never surfaced as an `Input_Event`.
+// Sets the Kitty keyboard protocol flags that Mimir uses (disambiguate escape codes and
+// report event types).
+KITTY_KEYBOARD_FLAGS_SEQUENCE :: "\x1b[=3;1u"
+
 input_begin_protocol_detection :: proc(state: ^Input_State) -> string {
 	state.awaiting_negotiation = true
-	return fmt.tprintf("\x1b[?u\x1b[=3;1u%s", console.device_attributes_query_sequence())
+	return fmt.tprintf(
+		"\x1b[?u%s%s",
+		KITTY_KEYBOARD_FLAGS_SEQUENCE,
+		console.device_attributes_query_sequence(),
+	)
 }
 
 // input_push_byte feeds one raw terminal byte into the parser. It returns an
