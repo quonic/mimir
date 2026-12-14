@@ -272,7 +272,8 @@ test_transcript_build_messages_empty_system_prompt_preserves_order :: proc(t: ^t
 test_system_prompt_effective_respects_customization_mode :: proc(t: ^testing.T) {
 	modelName := "test-model"
 	skills := []settings.Skill {
-		{name = "demo", description = "Demo skill", path = "/skills/demo/SKILL.md"},
+		{name = "demo", description = "Demo skill", path = "/skills/demo/SKILL.md", enabled = true},
+		{name = "off", description = "Disabled skill", path = "/skills/off/SKILL.md"},
 	}
 	defaultPrompt := system_prompt_effective(
 		modelName,
@@ -287,8 +288,12 @@ test_system_prompt_effective_respects_customization_mode :: proc(t: ^testing.T) 
 		"expected default system prompt to contain selected model",
 	)
 	assert(
-		strings.contains(defaultPrompt, `<skill name="demo" filePath="/skills/demo/SKILL.md">`),
-		"expected default system prompt to list the given skills",
+		strings.contains(defaultPrompt, `<skill name="demo">`),
+		"expected default system prompt to list the enabled skill",
+	)
+	assert(
+		!strings.contains(defaultPrompt, `<skill name="off">`),
+		"expected default system prompt to leave out the disabled skill",
 	)
 	assert(
 		!strings.contains(defaultPrompt, "{model_name}"),

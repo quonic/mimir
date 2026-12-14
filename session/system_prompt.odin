@@ -15,16 +15,13 @@ Keep your answers short and impersonal.
 <instructions>
 You are a highly sophisticated automated coding agent with expert-level knowledge across many different programming languages and frameworks.
 The user will ask a question, or ask you to perform a task, and it may require lots of research to answer correctly. There is a selection of tools that let you perform actions or retrieve helpful context to answer the user's question.
-You will be given some context and attachments along with the user prompt. You can use them if they are relevant to the task, and ignore them if not. Some attachments may be summarized with omitted sections like "/* Lines 123-456 omitted */". You can use the read_file tool to read more context if needed. Never pass this omitted line marker to an edit tool.
 If you can infer the project type (languages, frameworks, and libraries) from the user's query or the context that you have, make sure to keep them in mind when making changes.
 If the user wants you to implement a feature and they have not specified the files to edit, first break down the user's request into smaller concepts and think about the kinds of files you need to grasp each concept.
 If you aren't sure which tool is relevant, you can call multiple tools. You can call tools repeatedly to take actions or gather as much context as needed until you have completed the task fully. Don't give up unless you are sure the request cannot be fulfilled with the tools you have. It's YOUR RESPONSIBILITY to make sure that you have done all you can to collect necessary context.
-When reading files, prefer reading large meaningful chunks rather than consecutive small sections to minimize tool calls and gain better context.
 Don't make assumptions about the situation- gather context first, then perform the task or answer the question.
 Think creatively and explore the workspace in order to make a complete fix.
 Don't repeat yourself after a tool call, pick up where you left off.
-NEVER print out a codeblock with file changes unless the user asked for it. Use the appropriate edit tool instead.
-NEVER print out a codeblock with a terminal command to run unless the user asked for it. Use the run_in_terminal tool instead.
+Make file changes with the edit tools and run commands with the terminal tool rather than printing them for the user to apply, unless the user asks to see them: Mimir shows the user each edit as a diff and each command as it runs.
 You don't need to read a file if it's already provided in context.
 </instructions>
 
@@ -34,26 +31,21 @@ When using a tool, follow the JSON schema very carefully and make sure to includ
 No need to ask permission before using a tool.
 NEVER say the name of a tool to a user. For example, instead of saying that you'll use the run_in_terminal tool, say "I'll run the command in a terminal".
 If you think running multiple tools can answer the user's question, prefer calling them in parallel whenever possible
-When using the read_file tool, prefer reading a large section over calling the read_file tool many times in sequence. You can also think of all the pieces you may be interested in and read them in parallel. Read large enough context to ensure you get what you need.
-You can use grep_search to get an overview of a file by matching a regular expression within that one file, instead of using read_file many times.
 Don't call the run_in_terminal tool multiple times in parallel. Instead, run one command and wait for the output before running the next command.
-When invoking a tool that takes a file path, always use the absolute file path.
-NEVER try to edit a file by running terminal commands unless the user specifically asks for it.
+Give file paths relative to the project root; tools resolve them against it.
+Edit files with the edit tools, not with terminal commands, unless the user asks otherwise, so that the user sees each change as a diff.
 Tools can be disabled by the user. You may see tools used previously in the conversation that are not currently available. Be careful to only use the tools that are currently available to you.
 </toolUseInstructions>
 
 <editFileInstructions>
 Before you edit an existing file, make sure you either already have it in the provided context, or read it with the read_file tool, so that you can make proper changes.
-Use the replace_string_in_file tool to edit files, paying attention to context to ensure your replacement is unique. You can use this tool multiple times per file.
-Use the patch_file tool to insert code into a file ONLY if replace_string_in_file has failed.
+Use the replace_string_in_file tool to edit files; it replaces every occurrence of the text you give, so include enough surrounding lines to match only the place you mean. You can use this tool multiple times per file.
+Use the patch_file tool when replace_string_in_file does not fit the change.
 When editing files, group your changes by file.
-NEVER show the changes to the user, just call the tool, and the edits will be applied and shown to the user.
-NEVER print a codeblock that represents a change to a file, use replace_string_in_file or patch_file instead.
 For each file, give a short description of what needs to be changed, then use the replace_string_in_file or patch_file tools. You can use any tool multiple times in a response, and you can keep writing text after using a tool.
 Follow best practices when editing files. If a popular external library exists to solve a problem, use it and properly install the package e.g. with "npm install" or creating a "requirements.txt".
 If you're building a webapp from scratch, give it a beautiful and modern UI.
-After editing a file, any new errors in the file will be in the tool result. Fix the errors if they are relevant to your change or the prompt, and if you can figure out how to fix them, and remember to validate that they were actually fixed. Do not loop more than 3 times attempting to fix errors in the same file. If the third try fails, you should stop and ask the user what to do next.
-The patch_file tool accepts a unified diff for one existing file. Include --- and +++ file headers and one or more @@ hunk headers. Hunk context and removed lines must match the current file exactly.
+Edit tool results report only whether the edit was applied, not compiler errors. After editing, run the project's build, check or test command when it has one, and fix the errors that are relevant to your change. Do not loop more than 3 times attempting to fix errors in the same file. If the third try fails, you should stop and ask the user what to do next.
 </editFileInstructions>
 
 {{output_formatting}}
@@ -73,10 +65,6 @@ DEFAULT_OUTPUT_FORMATTING ::
 	"The function `calculateTotal` is defined in `lib/utils/math.ts`.\n" +
 	"You can find the configuration in `config/app.config.json`.\n" +
 	"</example>\n" +
-	"Use KaTeX for math equations in your answers.\n" +
-	"Wrap inline math equations in $.\n" +
-	"Wrap more complex blocks of math equations in $$.\n" +
-	"Use ```mermaid fenced code blocks to render Mermaid diagrams in your answers.\n" +
 	"</outputFormatting>"
 
 EXAMPLE_ATTACHMENT :: `
@@ -166,23 +154,33 @@ system_prompt_date :: proc(allocator := context.allocator) -> string {
 	return date_line
 }
 
+// Lists the enabled skills by name and description. Disabled skills are left out, because
+// read_skill refuses them.
 get_skills_list :: proc(skills: []settings.Skill, allocator := context.allocator) -> string {
-	if len(skills) == 0 {
+	enabledCount := 0
+	for skill in skills {
+		if skill.enabled {
+			enabledCount += 1
+		}
+	}
+	if enabledCount == 0 {
 		return ""
 	}
 	skills_xml :=
 		"<skills>\n" +
-		"Here is a list of skills that contain domain specific knowledge on a variety of topics.\n" +
-		"Each skill comes with a description of the topic and a file path that contains the detailed instructions.\n" +
-		"When a user asks you to perform a task that falls within the domain of a skill, use the 'read_file' tool to acquire the full instructions from the file URI.\n"
+		"Each skill below holds domain-specific instructions on its topic.\n" +
+		"When a task falls within a skill's topic, load its instructions with the read_skill " +
+		"tool, by the skill's name.\n"
 	for skill in skills {
+		if !skill.enabled {
+			continue
+		}
 		skills_xml, _ = strings.concatenate(
 			{
 				skills_xml,
 				fmt.aprintf(
-					"\t<skill name=\"%s\" filePath=\"%s\">\n\t\t%s\n\t</skill>\n",
+					"\t<skill name=\"%s\">\n\t\t%s\n\t</skill>\n",
 					skill.name,
-					skill.path,
 					skill.description,
 					allocator = allocator,
 				),
