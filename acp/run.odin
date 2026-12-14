@@ -84,6 +84,7 @@ run :: proc() -> int {
 
 	conn := connection_init(config, home)
 	defer connection_destroy(&conn)
+	conn.privileged = tool_policy.process_is_privileged()
 
 	reader: Stdin_Reader
 	stdin_reader_start(&reader, os.stdin)

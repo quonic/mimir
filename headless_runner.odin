@@ -24,6 +24,7 @@ headless_json_flag_present :: proc(args: []string) -> bool {
 run_headless_jsonl :: proc() {
 	state := app_init(context.allocator)
 	defer app_destroy(&state)
+	app_warn_if_privileged(&state, tool_policy.process_is_privileged())
 	pending := make([dynamic]byte, 0, 4096, context.allocator)
 	defer delete(pending)
 

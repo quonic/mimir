@@ -262,6 +262,13 @@ effort, not a security boundary: a command that builds the program name at run
 time, or a script that runs `sudo` itself, is not detected. Use `denyStrict` on
 Linux when that matters.
 
+These settings cannot limit a Mimir that already runs as root, or as an
+elevated administrator on Windows: every command it runs has full privileges.
+At startup, the terminal UI and the headless runner add a warning note to the
+history (the model does not see it), and in ACP mode every `session/new`
+writes the warning to stderr and sends a warning `notice` when the client
+supports notices. Run Mimir as a normal user.
+
 ## Permission Grants
 
 Built-in file operations are confined to Mimir's active project directory.

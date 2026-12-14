@@ -625,6 +625,48 @@ test_acp_session_new_ignores_mcp_servers_with_a_notice :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_acp_session_new_warns_when_privileged :: proc(t: ^testing.T) {
+	test: Test_ACP
+	test_acp_init(&test, .Always_Ask)
+	defer test_acp_destroy(&test)
+	test.conn.privileged = true
+	test_initialize(&test, `{"session":{"notices":{}}}`)
+	root := test_temp_directory(&test, "acp-test-root-*")
+	test_send(
+		&test,
+		fmt.tprintf(
+			`{{"jsonrpc":"2.0","id":5,"method":"session/new","params":{{"cwd":%s,"mcpServers":[]}}}}`,
+			test_json_string(root),
+		),
+	)
+	response, responseIndex := test_find_response(&test, 5)
+	_, resultOK := json_get_object(response, "result")
+	assert(resultOK, "expected the session to be created")
+	notice, noticeIndex := test_find_update(&test, "notice")
+	assert(notice != nil && noticeIndex > responseIndex, "expected a notice after the response")
+	severity, _ := json_get_string(notice, "severity")
+	title, _ := json_get_string(notice, "title")
+	assert(severity == "warning", fmt.tprintf("expected a warning notice, got %q", severity))
+	assert(
+		title == tool_policy.PRIVILEGED_PROCESS_WARNING,
+		fmt.tprintf("expected the privileged process warning, got %q", title),
+	)
+	_ = t
+}
+
+@(test)
+test_acp_session_new_does_not_warn_when_not_privileged :: proc(t: ^testing.T) {
+	test: Test_ACP
+	test_acp_init(&test, .Always_Ask)
+	defer test_acp_destroy(&test)
+	test_initialize(&test, `{"session":{"notices":{}}}`)
+	_ = test_new_session(&test)
+	notice, _ := test_find_update(&test, "notice")
+	assert(notice == nil, "expected no notice when Mimir does not run privileged")
+	_ = t
+}
+
+@(test)
 test_acp_prompt_streams_text_and_ends_turn :: proc(t: ^testing.T) {
 	test: Test_ACP
 	test_acp_init(&test, .Always_Ask)
