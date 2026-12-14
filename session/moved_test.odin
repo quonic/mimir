@@ -300,6 +300,20 @@ test_system_prompt_effective_respects_customization_mode :: proc(t: ^testing.T) 
 		strings.contains(defaultPrompt, SYSTEM_PROMPT_ESCALATION_DENY),
 		"expected default system prompt to say that privilege escalation is denied",
 	)
+	strictPrompt := system_prompt_effective(
+		modelName,
+		skills,
+		"",
+		.Append,
+		.Deny_Strict,
+		context.temp_allocator,
+	)
+	defer delete(strictPrompt, context.temp_allocator)
+	assert(
+		strings.contains(strictPrompt, SYSTEM_PROMPT_ESCALATION_DENY_STRICT) &&
+		strings.contains(strictPrompt, SYSTEM_PROMPT_ESCALATION_DENY),
+		"expected the denyStrict policy to give the strict deny instruction",
+	)
 	allowPrompt := system_prompt_effective(
 		modelName,
 		skills,

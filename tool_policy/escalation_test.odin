@@ -180,6 +180,11 @@ test_escalation_policy_controls_decision :: proc(t: ^testing.T) {
 		decision == .Denied_Escalation,
 		fmt.tprintf("expected Denied_Escalation under Deny, got %v", decision),
 	)
+	decision = permission_action_decision(action, grants, grants, .Deny_Strict)
+	assert(
+		decision == .Denied_Escalation,
+		fmt.tprintf("expected Denied_Escalation under Deny_Strict, got %v", decision),
+	)
 	decision = permission_action_decision(action, grants, grants, .Allow)
 	assert(
 		decision == .Approval_Required,

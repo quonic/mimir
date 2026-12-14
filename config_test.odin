@@ -357,6 +357,19 @@ test_parse_config_rejects_invalid_escalation_settings :: proc(t: ^testing.T) {
 		"expected an escalationCommands entry with whitespace to reject config",
 	)
 
+	strictPayload := `{
+  "privilegeEscalation": "denyStrict",
+  "providers": []
+}`
+	strictConfig, strictErr := settings.parse_config_from_json(
+		strictPayload,
+		context.temp_allocator,
+	)
+	assert(
+		strictErr == .None && strictConfig.escalation.policy == .Deny_Strict,
+		"expected privilegeEscalation denyStrict to parse",
+	)
+
 	emptyPayload := `{
   "escalationCommands": [""],
   "providers": []

@@ -59,7 +59,8 @@ Permission_Decision :: enum int {
 	Allowed_Session,
 	Allowed_Persistent,
 	Approval_Required,
-	// The command runs a program with elevated privileges and the escalation policy is Deny.
+	// The command runs a program with elevated privileges and the escalation policy denies
+	// it.
 	Denied_Escalation,
 }
 
@@ -231,7 +232,7 @@ permission_action_decision :: proc(
 		}
 		return .Denied
 	}
-	if action.escalation && escalationPolicy == .Deny {
+	if action.escalation && escalation_policy_denies(escalationPolicy) {
 		return .Denied_Escalation
 	}
 

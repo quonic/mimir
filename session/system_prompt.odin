@@ -83,6 +83,16 @@ SYSTEM_PROMPT_ESCALATION_DENY ::
 	"Commands that run with elevated privileges (sudo, doas, su, pkexec, run0 and similar) " +
 	"are disabled, and Mimir denies them. When a task needs one, do not look for another way " +
 	"to get elevated privileges: tell the user the exact command and ask them to run it."
+when ODIN_OS == .Linux {
+	SYSTEM_PROMPT_ESCALATION_DENY_STRICT ::
+		SYSTEM_PROMPT_ESCALATION_DENY +
+		" Commands also run with the no_new_privs flag, so setuid programs and file " +
+		"capabilities give no privileges: programs that need them (such as rootless podman, " +
+		"fusermount, newgrp and, on some systems, ping) fail. If such a command fails, tell " +
+		"the user why and ask them to run it."
+} else {
+	SYSTEM_PROMPT_ESCALATION_DENY_STRICT :: SYSTEM_PROMPT_ESCALATION_DENY
+}
 SYSTEM_PROMPT_ESCALATION_ALLOW ::
 	"Commands that run with elevated privileges (such as sudo) need the user's approval, and " +
 	"they cannot ask for a password. If one fails because it needs a password, tell the user " +
@@ -93,6 +103,8 @@ system_prompt_escalation :: proc(policy: tool_policy.Escalation_Policy) -> strin
 	switch policy {
 	case .Deny:
 		return SYSTEM_PROMPT_ESCALATION_DENY
+	case .Deny_Strict:
+		return SYSTEM_PROMPT_ESCALATION_DENY_STRICT
 	case .Allow:
 		return SYSTEM_PROMPT_ESCALATION_ALLOW
 	}

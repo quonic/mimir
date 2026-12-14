@@ -8,9 +8,24 @@ import "core:strings"
 Escalation_Policy :: enum int {
 	// Deny every escalation command before approval.
 	Deny = 0,
+	// Deny, and on Linux also run every terminal command with the no_new_privs flag, so that
+	// setuid programs and file capabilities cannot give a command more privileges. On other
+	// platforms it is the same as Deny.
+	Deny_Strict,
 	// Escalation commands go through the approval method, but no permission grant matches
 	// them.
 	Allow,
+}
+
+// Reports whether policy denies escalation commands before approval.
+escalation_policy_denies :: proc(policy: Escalation_Policy) -> bool {
+	switch policy {
+	case .Deny, .Deny_Strict:
+		return true
+	case .Allow:
+		return false
+	}
+	return true
 }
 
 // Escalation_Settings is the privilege escalation part of the config. The dispatcher reads it
@@ -52,7 +67,7 @@ when ODIN_OS == .Windows {
 	ESCALATION_TERMINAL_SYNTAX :: Escalation_Syntax.POSIX
 }
 
-// The tool result for an escalation command that the Deny policy refuses.
+// The tool result for an escalation command that the Deny or Deny_Strict policy refuses.
 ESCALATION_DENIED_OUTPUT ::
 	"Permission denied: commands that run with elevated privileges (such as sudo) are " +
 	"disabled. Do not look for another way to get elevated privileges. Tell the user the " +
@@ -74,6 +89,8 @@ escalation_policy_from_string :: proc(value: string) -> (Escalation_Policy, bool
 	switch value {
 	case "", "deny":
 		return .Deny, true
+	case "denyStrict":
+		return .Deny_Strict, true
 	case "allow":
 		return .Allow, true
 	}
@@ -84,6 +101,8 @@ escalation_policy_to_string :: proc(policy: Escalation_Policy) -> string {
 	switch policy {
 	case .Deny:
 		return "deny"
+	case .Deny_Strict:
+		return "denyStrict"
 	case .Allow:
 		return "allow"
 	}

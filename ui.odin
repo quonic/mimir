@@ -1130,6 +1130,8 @@ privilege_escalation_label :: proc(policy: tool_policy.Escalation_Policy) -> str
 	switch policy {
 	case .Deny:
 		return "Deny"
+	case .Deny_Strict:
+		return "Deny (strict)"
 	case .Allow:
 		return "Allow with approval"
 	}

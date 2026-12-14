@@ -5,6 +5,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
+import tool_policy "../tool_policy"
 
 @(test)
 test_builtin_ai_tool_definitions_returns_all_tools :: proc(t: ^testing.T) {
@@ -318,6 +319,36 @@ test_run_in_terminal_returns_valid_json :: proc(t: ^testing.T) {
 	expected := "mimir-marker say \"hi\"\nback\\slash {x} héllo\n"
 	assert(stdout == expected, fmt.tprintf("expected stdout %q, got %q", expected, stdout))
 	assert(parsedStderr == "", fmt.tprintf("expected empty stderr, got %q", parsedStderr))
+	_ = t
+}
+
+@(test)
+test_run_in_terminal_tool_uses_no_new_privileges_under_deny_strict :: proc(t: ^testing.T) {
+	when ODIN_OS == .Linux {
+		projectRoot, rootErr := os.get_working_directory(context.allocator)
+		assert(rootErr == nil, "expected the working directory")
+		defer delete(projectRoot)
+		dispatcher, ok := tool_policy.tool_dispatcher_init(projectRoot, nil)
+		assert(ok, "expected the dispatcher to initialize")
+		defer tool_policy.tool_dispatcher_destroy(&dispatcher)
+		escalation := tool_policy.Escalation_Settings {
+			policy = .Deny_Strict,
+		}
+		tool_policy.tool_dispatcher_set_escalation(&dispatcher, &escalation)
+
+		call := tool_policy.Tool_Call {
+			id      = TOOL_IN_TERMINAL,
+			command = "grep NoNewPrivs /proc/self/status",
+		}
+		result := execute_builtin_tool(&dispatcher, call)
+		defer delete(result)
+		stdout, _, parsed := parse_terminal_result(result)
+		assert(parsed, fmt.tprintf("expected a JSON result, got %q", result))
+		assert(
+			stdout == "NoNewPrivs:\t1\n",
+			fmt.tprintf("expected denyStrict to set no_new_privs, got %q", stdout),
+		)
+	}
 	_ = t
 }
 
