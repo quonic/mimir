@@ -66,6 +66,8 @@ Mimir_Config_Wire :: struct {
 	safetyProvider:         string,
 	safetyModel:            string,
 	approvalMethod:         string,
+	privilegeEscalation:    string,
+	escalationCommands:     []string,
 	toolContinuations:      int,
 	maxSubagentDepth:       int,
 	maxSubagentsPerSession: int,
@@ -106,6 +108,8 @@ Mimir_Config :: struct {
 	safetyProvider:         string,
 	safetyModel:            string,
 	approvalMethod:         Approval_Method,
+	// privilegeEscalation and escalationCommands. The dispatchers of the sessions point at it.
+	escalation:             tool_policy.Escalation_Settings,
 	toolContinuations:      int,
 	maxSubagentDepth:       int,
 	maxSubagentsPerSession: int,
@@ -197,6 +201,8 @@ default_ollama_config :: proc(allocator := context.allocator) -> Mimir_Config {
 	config.allocationAllocator = allocator
 	config.selectedProvider = DEFAULT_CONFIG_PROVIDER
 	config.approvalMethod = .Always_Ask
+	config.escalation.policy = .Deny
+	config.escalation.commands = make([dynamic]string, 0, 0, allocator)
 	config.toolContinuations = DEFAULT_TOOL_CONTINUATIONS
 	config.maxSubagentDepth = DEFAULT_MAX_SUBAGENT_DEPTH
 	config.maxSubagentsPerSession = DEFAULT_MAX_SUBAGENTS_PER_SESSION
@@ -348,6 +354,7 @@ config_destroy :: proc(config: ^Mimir_Config) {
 	for &grant in config.permissionGrants {
 		tool_policy.permission_grant_destroy(&grant, config.allocationAllocator)
 	}
+	tool_policy.escalation_settings_destroy(&config.escalation, config.allocationAllocator)
 	delete(config.providers)
 	delete(config.contextWindows)
 	delete(config.disabledSkills)
@@ -474,6 +481,22 @@ parse_config_from_json :: proc(
 		return Mimir_Config{}, .Invalid_JSON
 	}
 	config.approvalMethod = approvalMethod
+	escalationPolicy, escalationPolicyOK := tool_policy.escalation_policy_from_string(
+		wire.privilegeEscalation,
+	)
+	if !escalationPolicyOK {
+		config_destroy(&config)
+		return Mimir_Config{}, .Invalid_JSON
+	}
+	config.escalation.policy = escalationPolicy
+	config.escalation.commands = make([dynamic]string, 0, len(wire.escalationCommands), allocator)
+	for name in wire.escalationCommands {
+		if !tool_policy.escalation_command_name_is_valid(name) {
+			config_destroy(&config)
+			return Mimir_Config{}, .Invalid_JSON
+		}
+		append(&config.escalation.commands, strings.clone(name, allocator))
+	}
 	systemPromptMode, systemPromptModeOK := system_prompt_mode_from_string(wire.systemPromptMode)
 	if !systemPromptModeOK {
 		config_destroy(&config)
@@ -653,6 +676,17 @@ config_to_json :: proc(config: Mimir_Config, allocator := context.allocator) -> 
 	strings.write_string(&builder, "  \"approvalMethod\": ")
 	write_json_string(&builder, approval_method_to_string(config.approvalMethod))
 	strings.write_string(&builder, ",\n")
+	strings.write_string(&builder, "  \"privilegeEscalation\": ")
+	write_json_string(&builder, tool_policy.escalation_policy_to_string(config.escalation.policy))
+	strings.write_string(&builder, ",\n")
+	strings.write_string(&builder, "  \"escalationCommands\": [")
+	for name, index in config.escalation.commands {
+		if index > 0 {
+			strings.write_string(&builder, ", ")
+		}
+		write_json_string(&builder, name)
+	}
+	strings.write_string(&builder, "],\n")
 	strings.write_string(&builder, "  \"toolContinuations\": ")
 	write_decimal(&builder, config.toolContinuations)
 	strings.write_string(&builder, ",\n")

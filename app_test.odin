@@ -1561,7 +1561,7 @@ test_config_modal_renders_system_prompt_cursor :: proc(t: ^testing.T) {
 	state.configCategory = .Advanced
 	state.configFocus = .Settings
 	app_rebuild_config_settings(&state)
-	state.configSettingCursor = 3
+	state.configSettingCursor = 4
 	state.cursorBlinkOn = true
 
 	assert(app_activate_config_setting(&state), "expected system prompt setting activation")
@@ -1619,9 +1619,9 @@ test_config_modal_edits_tool_continuation_limit :: proc(t: ^testing.T) {
 	state.configFocus = .Settings
 	app_rebuild_config_settings(&state)
 
-	assert(len(state.configSettings) == 7, "expected seven advanced settings")
-	assert(state.configSettings[1].id == .Tool_Continuations, "expected tool continuation setting")
-	state.configSettingCursor = 1
+	assert(len(state.configSettings) == 8, "expected eight advanced settings")
+	assert(state.configSettings[2].id == .Tool_Continuations, "expected tool continuation setting")
+	state.configSettingCursor = 2
 	assert(app_activate_config_setting(&state), "expected continuation setting activation")
 	assert(state.configEditing, "expected continuation setting edit mode")
 	widgets.text_editor_set_text(&state.configEditor, "2500")
@@ -1641,10 +1641,10 @@ test_config_modal_edits_and_rejects_timeouts :: proc(t: ^testing.T) {
 	state.configFocus = .Settings
 	app_rebuild_config_settings(&state)
 
-	assert(state.configSettings[5].id == .Connect_Timeout, "expected connect timeout setting")
-	assert(state.configSettings[6].id == .Stall_Timeout, "expected stall timeout setting")
+	assert(state.configSettings[6].id == .Connect_Timeout, "expected connect timeout setting")
+	assert(state.configSettings[7].id == .Stall_Timeout, "expected stall timeout setting")
 
-	state.configSettingCursor = 5
+	state.configSettingCursor = 6
 	assert(app_activate_config_setting(&state), "expected connect timeout activation")
 	assert(state.configEditing, "expected connect timeout edit mode")
 	widgets.text_editor_set_text(&state.configEditor, "12")
@@ -1652,7 +1652,7 @@ test_config_modal_edits_and_rejects_timeouts :: proc(t: ^testing.T) {
 	assert(state.config.connectTimeoutSeconds == 12, "expected connect timeout to update")
 	assert(state.status == "Connect timeout saved", "expected saved connect timeout status")
 
-	state.configSettingCursor = 6
+	state.configSettingCursor = 7
 	app_activate_config_setting(&state)
 	widgets.text_editor_set_text(&state.configEditor, "0")
 	app_commit_config_edit(&state)
@@ -1675,7 +1675,7 @@ test_config_modal_rejects_invalid_tool_continuation_limit :: proc(t: ^testing.T)
 	state.configCategory = .Advanced
 	state.configFocus = .Settings
 	app_rebuild_config_settings(&state)
-	state.configSettingCursor = 1
+	state.configSettingCursor = 2
 	app_activate_config_setting(&state)
 	widgets.text_editor_set_text(&state.configEditor, "0")
 	app_commit_config_edit(&state)
@@ -1718,6 +1718,42 @@ test_config_modal_cycles_approval_method :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_config_modal_selects_privilege_escalation :: proc(t: ^testing.T) {
+	state := app_init(context.temp_allocator)
+	defer app_destroy(&state)
+	app_show_config(&state)
+	state.configCategory = .Advanced
+	state.configFocus = .Settings
+	app_rebuild_config_settings(&state)
+
+	assert(
+		state.configSettings[1].id == .Privilege_Escalation,
+		"expected privilege escalation setting after approval method",
+	)
+	assert(
+		config_setting_line(&state, state.configSettings[1]) == "Privilege escalation: < Deny >",
+		"expected initial privilege escalation label",
+	)
+	state.configSettingCursor = 1
+	assert(app_activate_config_setting(&state), "expected privilege escalation activation")
+	assert(
+		app_has_overlay(&state, widgets.Dropdown_List),
+		"expected privilege escalation dropdown to open",
+	)
+	app_menu_overlay_move(&state, 1) // Deny -> Allow with approval
+	app_menu_overlay_activate(&state)
+	assert(
+		state.config.escalation.policy == .Allow,
+		"expected the selected privilege escalation policy",
+	)
+	assert(
+		state.status == "Privilege escalation saved",
+		"expected privilege escalation save status",
+	)
+	_ = t
+}
+
+@(test)
 test_config_modal_edits_and_resets_system_prompt :: proc(t: ^testing.T) {
 	state := app_init(context.temp_allocator)
 	defer app_destroy(&state)
@@ -1726,19 +1762,19 @@ test_config_modal_edits_and_resets_system_prompt :: proc(t: ^testing.T) {
 	state.configFocus = .Settings
 	app_rebuild_config_settings(&state)
 
-	assert(state.configSettings[2].id == .System_Prompt_Mode, "expected prompt mode setting")
-	assert(state.configSettings[3].id == .System_Prompt, "expected prompt setting")
-	assert(state.configSettings[4].id == .Reset_System_Prompt, "expected prompt reset setting")
+	assert(state.configSettings[3].id == .System_Prompt_Mode, "expected prompt mode setting")
+	assert(state.configSettings[4].id == .System_Prompt, "expected prompt setting")
+	assert(state.configSettings[5].id == .Reset_System_Prompt, "expected prompt reset setting")
 	assert(
-		config_setting_line(&state, state.configSettings[3]) == "System prompt: Default",
+		config_setting_line(&state, state.configSettings[4]) == "System prompt: Default",
 		"expected compact default prompt summary",
 	)
 
-	state.configSettingCursor = 2
+	state.configSettingCursor = 3
 	assert(app_activate_config_setting(&state), "expected prompt mode activation")
 	assert(state.config.systemPromptMode == .Replace, "expected prompt mode to cycle")
 
-	state.configSettingCursor = 3
+	state.configSettingCursor = 4
 	assert(app_activate_config_setting(&state), "expected prompt editor activation")
 	assert(state.configEditing, "expected prompt editor to open")
 	assert(app_handle_input_byte(&state, 'a'), "expected prompt text input")
@@ -1748,12 +1784,12 @@ test_config_modal_edits_and_resets_system_prompt :: proc(t: ^testing.T) {
 	assert(state.config.systemPrompt == "a\nb", "expected multiline prompt to save")
 	assert(state.status == "System prompt saved", "expected prompt save status")
 
-	state.configSettingCursor = 4
+	state.configSettingCursor = 5
 	assert(app_activate_config_setting(&state), "expected reset prompt activation")
 	assert(state.config.systemPrompt == "", "expected reset prompt text")
 	assert(state.config.systemPromptMode == .Append, "expected reset prompt mode")
 
-	state.configSettingCursor = 3
+	state.configSettingCursor = 4
 	assert(app_activate_config_setting(&state), "expected empty prompt editor activation")
 	assert(app_handle_input_byte(&state, widgets.CTRL_S), "expected empty prompt save")
 	assert(state.config.systemPrompt == "", "expected empty prompt after save")

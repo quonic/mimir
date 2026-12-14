@@ -9,6 +9,7 @@ import "core:strings"
 import "session"
 import "settings"
 import "text_input"
+import "tool_policy"
 import "widgets"
 
 headless_json_flag_present :: proc(args: []string) -> bool {
@@ -424,6 +425,15 @@ headless_config_snapshot :: proc(state: ^App_State, allocator := context.allocat
 	)
 	headless_object_set(
 		&object,
+		"privilegeEscalation",
+		headless_string_value(
+			tool_policy.escalation_policy_to_string(state.config.escalation.policy),
+			allocator,
+		),
+		allocator,
+	)
+	headless_object_set(
+		&object,
 		"toolContinuations",
 		json.Integer(i64(state.config.toolContinuations)),
 		allocator,
@@ -488,6 +498,12 @@ headless_config_value :: proc(
 	case "approvalMethod":
 		return headless_string_value(
 				settings.approval_method_to_string(state.config.approvalMethod),
+				allocator,
+			),
+			true
+	case "privilegeEscalation":
+		return headless_string_value(
+				tool_policy.escalation_policy_to_string(state.config.escalation.policy),
 				allocator,
 			),
 			true
@@ -579,6 +595,13 @@ headless_set_config_value :: proc(state: ^App_State, path: string, value: json.V
 		method, methodOK := settings.approval_method_from_string(string(text))
 		if !methodOK {return false}
 		state.config.approvalMethod = method
+		return true
+	case "privilegeEscalation":
+		text, ok := value.(json.String)
+		if !ok {return false}
+		policy, policyOK := tool_policy.escalation_policy_from_string(string(text))
+		if !policyOK {return false}
+		state.config.escalation.policy = policy
 		return true
 	case "toolContinuations":
 		integer, ok := value.(json.Integer)

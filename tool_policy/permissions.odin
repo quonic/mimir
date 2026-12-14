@@ -21,6 +21,8 @@ Permission_Action :: struct {
 	command:               string,
 	workingDirectory:      string,
 	workingDirectoryOwned: bool,
+	// The command runs a program with elevated privileges (see command_uses_escalation).
+	escalation:            bool,
 }
 
 permission_action_destroy :: proc(action: ^Permission_Action, allocator := context.allocator) {
@@ -57,6 +59,8 @@ Permission_Decision :: enum int {
 	Allowed_Session,
 	Allowed_Persistent,
 	Approval_Required,
+	// The command runs a program with elevated privileges and the escalation policy is Deny.
+	Denied_Escalation,
 }
 
 // Recognizes a `C:\`/`C:/` drive-letter root; UNC and relative-drive paths are not supported.
@@ -203,8 +207,11 @@ permission_grant_matches_action :: proc(
 			permission_directory_contains_path(grant.directory, action.targetPath) \
 		)
 	case .Command_Prefix:
+		// A prefix also matches commands that are chained after it, so a grant never allows
+		// an escalation command.
 		return(
 			action.effect == .Execute &&
+			!action.escalation &&
 			action.workingDirectory == action.projectRoot &&
 			strings.starts_with(action.command, grant.command) \
 		)
@@ -216,12 +223,16 @@ permission_action_decision :: proc(
 	action: Permission_Action,
 	persistentGrants: []Permission_Grant,
 	sessionGrants: []Permission_Grant,
+	escalationPolicy: Escalation_Policy = .Deny,
 ) -> Permission_Decision {
 	if action.effect == .Read {
 		if permission_path_is_within_project(action.projectRoot, action.targetPath) {
 			return .Allowed_Read_Only
 		}
 		return .Denied
+	}
+	if action.escalation && escalationPolicy == .Deny {
+		return .Denied_Escalation
 	}
 
 	for grant in sessionGrants {

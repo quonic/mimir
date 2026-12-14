@@ -904,6 +904,8 @@ execute_builtin_tool :: proc(
 	switch prepared.decision {
 	case .Denied:
 		return "Permission denied."
+	case .Denied_Escalation:
+		return tool_policy.ESCALATION_DENIED_OUTPUT
 	case .Approval_Required, .Allowed_Read_Only, .Allowed_Session, .Allowed_Persistent:
 	// The caller has either received policy approval or explicitly authorized this call once.
 	case:

@@ -126,6 +126,7 @@ Config_Setting_ID :: enum int {
 	Embedding_Model,
 	Safety_Model,
 	Approval_Method,
+	Privilege_Escalation,
 	Tool_Continuations,
 	Connect_Timeout,
 	Stall_Timeout,
@@ -2149,6 +2150,10 @@ app_rebuild_config_settings :: proc(state: ^App_State) {
 		}
 	case .Advanced:
 		append(&state.configSettings, Config_Setting{id = .Approval_Method, kind = .Single_Select})
+		append(
+			&state.configSettings,
+			Config_Setting{id = .Privilege_Escalation, kind = .Single_Select},
+		)
 		append(&state.configSettings, Config_Setting{id = .Tool_Continuations, kind = .Text})
 		append(
 			&state.configSettings,
@@ -2304,6 +2309,8 @@ app_activate_config_setting :: proc(state: ^App_State) -> bool {
 		app_select_config_safety_model(state, setting.modelIndex)
 	case .Approval_Method:
 		app_open_approval_method_dropdown(state)
+	case .Privilege_Escalation:
+		app_open_privilege_escalation_dropdown(state)
 	case .System_Prompt_Mode:
 		app_cycle_system_prompt_mode(state)
 	case .Reset_System_Prompt:
@@ -2445,6 +2452,39 @@ app_handle_approval_method_dropdown_selection :: proc(state: ^App_State, index: 
 	}
 	state.config.approvalMethod = options[index]
 	app_apply_config_change(state, "Approval method saved")
+}
+
+// app_open_privilege_escalation_dropdown opens a Dropdown_List below the Privilege
+// Escalation setting row; its items slice is freed by app_pop_overlay on close.
+app_open_privilege_escalation_dropdown :: proc(state: ^App_State) {
+	items := make([]widgets.Menu_Item, len(tool_policy.Escalation_Policy), context.allocator)
+	for policy in tool_policy.Escalation_Policy {
+		items[int(policy)] = widgets.Menu_Item {
+			label = privilege_escalation_label(policy),
+		}
+	}
+	list := widgets.dropdown_list_init(
+		items,
+		widgets.Menu_Style{normal = widgets.MENU_DEFAULT_NORMAL_STYLE},
+	)
+	anchor := app_config_setting_row_region(state, state.configSettingCursor)
+	terminal := console.Region {
+		top_row      = 1,
+		left_column  = 1,
+		bottom_row   = state.terminal.rows,
+		right_column = state.terminal.columns,
+	}
+	widgets.dropdown_list_open(&list, anchor, terminal)
+	state.menuOnSelect = app_handle_privilege_escalation_dropdown_selection
+	app_push_overlay(state, list)
+}
+
+app_handle_privilege_escalation_dropdown_selection :: proc(state: ^App_State, index: int) {
+	if index < 0 || index >= len(tool_policy.Escalation_Policy) {
+		return
+	}
+	state.config.escalation.policy = tool_policy.Escalation_Policy(index)
+	app_apply_config_change(state, "Privilege escalation saved")
 }
 
 app_cycle_system_prompt_mode :: proc(state: ^App_State) {

@@ -10,6 +10,9 @@ Tool_Dispatcher :: struct {
 	// through any dispatcher is seen by all of them even if the array grows.
 	persistentGrants: ^[dynamic]Permission_Grant,
 	sessionGrants:    [dynamic]Permission_Grant,
+	// Points at the shared config's escalation settings (or nil, which means Deny with
+	// DEFAULT_ESCALATION_COMMANDS). Like persistentGrants, it is read on every decision.
+	escalation:       ^Escalation_Settings,
 	allocator:        mem.Allocator,
 }
 
@@ -114,6 +117,27 @@ tool_dispatcher_init :: proc(
 			allocator = allocator,
 		},
 		true
+}
+
+// Makes the dispatcher read the escalation settings at escalation for every decision.
+tool_dispatcher_set_escalation :: proc(
+	dispatcher: ^Tool_Dispatcher,
+	escalation: ^Escalation_Settings,
+) {
+	dispatcher.escalation = escalation
+}
+
+// Returns the escalation policy and program names of the dispatcher.
+tool_dispatcher_escalation :: proc(
+	dispatcher: ^Tool_Dispatcher,
+) -> (
+	policy: Escalation_Policy,
+	commands: []string,
+) {
+	if dispatcher.escalation == nil {
+		return .Deny, nil
+	}
+	return dispatcher.escalation.policy, dispatcher.escalation.commands[:]
 }
 
 tool_dispatcher_destroy :: proc(dispatcher: ^Tool_Dispatcher) {
@@ -224,6 +248,8 @@ tool_dispatch_build_action :: proc(
 		}
 		action.effect = .Execute
 		action.command = call.command
+		_, escalationCommands := tool_dispatcher_escalation(dispatcher)
+		action.escalation = command_uses_escalation(call.command, escalationCommands)
 		if call.workingDirectory == "" {
 			action.workingDirectory = dispatcher.projectRoot
 			break
@@ -267,11 +293,13 @@ tool_dispatch_prepare :: proc(
 	if dispatcher.persistentGrants != nil {
 		persistentGrants = dispatcher.persistentGrants[:]
 	}
+	escalationPolicy, _ := tool_dispatcher_escalation(dispatcher)
 	return Tool_Dispatch_Result {
 		decision = permission_action_decision(
 			action,
 			persistentGrants,
 			dispatcher.sessionGrants[:],
+			escalationPolicy,
 		),
 		action = action,
 		actionOK = true,
@@ -312,7 +340,8 @@ tool_dispatch_grant_from_action :: proc(
 		grant.kind = .Directory_Subtree
 		grant.directory = strings.clone(action.targetPath[:lastSlash], allocator)
 	case .Execute:
-		if action.workingDirectory != action.projectRoot {
+		// A command prefix grant would also allow commands chained after an escalation.
+		if action.workingDirectory != action.projectRoot || action.escalation {
 			permission_grant_destroy(&grant, allocator)
 			return Permission_Grant{}, false
 		}

@@ -77,6 +77,7 @@ Supported scalar paths are:
 - `safetyProvider`
 - `safetyModel`
 - `approvalMethod`
+- `privilegeEscalation`
 - `toolContinuations`
 - `maxSubagentDepth`
 - `maxSubagentsPerSession`

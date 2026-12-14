@@ -379,3 +379,53 @@ test_dispatchers_share_persistent_grants_through_config :: proc(t: ^testing.T) {
 	)
 	_ = t
 }
+
+@(test)
+test_dispatcher_reads_escalation_settings_through_config :: proc(t: ^testing.T) {
+	payload := `{
+  "privilegeEscalation": "allow",
+  "escalationCommands": ["elevate"],
+  "providers": []
+}`
+	config, err := parse_config_from_json(payload, context.allocator)
+	defer config_destroy(&config)
+	assert(err == .None, "expected config with escalation settings to parse")
+
+	dispatcher, dispatcherOK := tool_policy.tool_dispatcher_init(
+		"/workspace/project",
+		&config.permissionGrants,
+		context.allocator,
+	)
+	defer tool_policy.tool_dispatcher_destroy(&dispatcher)
+	assert(dispatcherOK, "expected the dispatcher to initialize")
+	tool_policy.tool_dispatcher_set_escalation(&dispatcher, &config.escalation)
+
+	elevateCall := tool_policy.Tool_Call {
+		id      = "run_in_terminal",
+		command = "elevate make install",
+	}
+	decision := tool_policy.tool_dispatch_decide(&dispatcher, elevateCall)
+	assert(
+		decision == .Approval_Required,
+		"expected a configured escalation command to need approval under allow",
+	)
+
+	// A change to the config applies to the next decision.
+	config.escalation.policy = .Deny
+	decision = tool_policy.tool_dispatch_decide(&dispatcher, elevateCall)
+	assert(
+		decision == .Denied_Escalation,
+		"expected a configured escalation command to be denied under deny",
+	)
+
+	sudoCall := tool_policy.Tool_Call {
+		id      = "run_in_terminal",
+		command = "sudo make install",
+	}
+	decision = tool_policy.tool_dispatch_decide(&dispatcher, sudoCall)
+	assert(
+		decision == .Approval_Required,
+		"expected escalationCommands to replace the default list",
+	)
+	_ = t
+}

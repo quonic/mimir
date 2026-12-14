@@ -222,6 +222,7 @@ permission_action_copy :: proc(
 		command = strings.clone(action.command, allocator),
 		workingDirectory = strings.clone(action.workingDirectory, allocator),
 		workingDirectoryOwned = true,
+		escalation = action.escalation,
 	}
 }
 

@@ -71,6 +71,14 @@ test_parse_config_from_json :: proc(t: ^testing.T) {
 		"expected missing approval method to default to always ask",
 	)
 	assert(
+		config.escalation.policy == .Deny,
+		"expected missing privilegeEscalation to default to deny",
+	)
+	assert(
+		len(config.escalation.commands) == 0,
+		"expected missing escalationCommands to stay empty (the default list)",
+	)
+	assert(
 		config.toolContinuations == settings.DEFAULT_TOOL_CONTINUATIONS,
 		"expected missing tool continuation limit to use the default",
 	)
@@ -180,6 +188,8 @@ test_save_and_load_config_round_trip :: proc(t: ^testing.T) {
 	config.safetyProvider = "ollama"
 	config.safetyModel = "llama3.2:instruct"
 	config.approvalMethod = .Approve_Safe
+	config.escalation.policy = .Allow
+	append(&config.escalation.commands, "sudo", "elevate")
 	config.toolContinuations = 2500
 	config.maxSubagentDepth = 3
 	config.maxSubagentsPerSession = 5
@@ -229,6 +239,13 @@ test_save_and_load_config_round_trip :: proc(t: ^testing.T) {
 	assert(loaded.safetyProvider == "ollama", "expected safety provider round trip")
 	assert(loaded.safetyModel == "llama3.2:instruct", "expected safety model round trip")
 	assert(loaded.approvalMethod == .Approve_Safe, "expected approval method round trip")
+	assert(loaded.escalation.policy == .Allow, "expected privilegeEscalation round trip")
+	assert(
+		len(loaded.escalation.commands) == 2 &&
+		loaded.escalation.commands[0] == "sudo" &&
+		loaded.escalation.commands[1] == "elevate",
+		"expected escalationCommands round trip",
+	)
 	assert(loaded.toolContinuations == 2500, "expected tool continuation limit round trip")
 	assert(loaded.maxSubagentDepth == 3, "expected max subagent depth round trip")
 	assert(loaded.maxSubagentsPerSession == 5, "expected max subagents per session round trip")
@@ -318,6 +335,34 @@ test_parse_config_rejects_invalid_approval_method :: proc(t: ^testing.T) {
 
 	_, err := settings.parse_config_from_json(payload, context.temp_allocator)
 	assert(err == .Invalid_JSON, "expected invalid approval method to reject config")
+	_ = t
+}
+
+@(test)
+test_parse_config_rejects_invalid_escalation_settings :: proc(t: ^testing.T) {
+	policyPayload := `{
+  "privilegeEscalation": "sometimes",
+  "providers": []
+}`
+	_, policyErr := settings.parse_config_from_json(policyPayload, context.temp_allocator)
+	assert(policyErr == .Invalid_JSON, "expected invalid privilegeEscalation to reject config")
+
+	commandPayload := `{
+  "escalationCommands": ["sudo -n"],
+  "providers": []
+}`
+	_, commandErr := settings.parse_config_from_json(commandPayload, context.temp_allocator)
+	assert(
+		commandErr == .Invalid_JSON,
+		"expected an escalationCommands entry with whitespace to reject config",
+	)
+
+	emptyPayload := `{
+  "escalationCommands": [""],
+  "providers": []
+}`
+	_, emptyErr := settings.parse_config_from_json(emptyPayload, context.temp_allocator)
+	assert(emptyErr == .Invalid_JSON, "expected an empty escalationCommands entry to reject config")
 	_ = t
 }
 

@@ -81,8 +81,11 @@ directly). These methods return `-32601`, and the unsupported fields return
 
 ## Permission Requests
 
-Tool calls go through the same permission checks as in the terminal.
-`approvalMethod` from the config is applied first:
+Tool calls go through the same permission checks as in the terminal. Under the
+default `privilegeEscalation` value, `deny`, a privilege escalation command
+such as `sudo` is denied before anything else, and the client is not asked
+(see [Privilege Escalation](configuration.md#privilege-escalation)).
+`approvalMethod` from the config is applied next:
 
 - `approveAll` and `denyAll` settle every call without asking the client.
 - `alwaysAsk` asks the client for every call that needs approval. For shell
@@ -104,7 +107,8 @@ The client sees these options:
 
 The scope is `writes in <directory>` or `commands starting with <command>`.
 Calls that cannot be granted (reads outside the project, commands outside the
-project root) offer only *Allow once* and *Deny*. An unknown answer counts as
+project root, privilege escalation commands) offer only *Allow once* and
+*Deny*. An unknown answer counts as
 *Deny*. An *Always allow* grant is visible to every session of the process at
 once; a terminal Mimir that is already running sees it after it reloads its
 config.
